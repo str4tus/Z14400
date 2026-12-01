@@ -1,6 +1,9 @@
 package oit.is.team8.z14400;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestBuilders.formLogin;
 import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.authenticated;
 import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.unauthenticated;
@@ -58,6 +61,34 @@ class UserLoginTests {
         .andExpect(status().isOk())
         .andExpect(view().name("login"))
         .andExpect(content().string(containsString("ログイン")));
+  }
+
+  @Test
+  void デフォルトユーザーdef1でログインできパスワードがBCryptで保存されている() throws Exception {
+    assertDefaultUserCanLogin("def1", "def1");
+  }
+
+  @Test
+  void デフォルトユーザーdef2でログインできパスワードがBCryptで保存されている() throws Exception {
+    assertDefaultUserCanLogin("def2", "def2");
+  }
+
+  private void assertDefaultUserCanLogin(String username, String password) throws Exception {
+    User defaultUser = userMapper.findByUsername(username);
+    assertNotNull(defaultUser);
+    assertNotEquals(password, defaultUser.getPassword());
+    assertTrue(defaultUser.getPassword().startsWith("$2"));
+    assertTrue(passwordEncoder.matches(password, defaultUser.getPassword()));
+
+    mockMvc.perform(formLogin("/login").user(username).password(password))
+        .andExpect(status().is3xxRedirection())
+        .andExpect(redirectedUrl("/home"))
+        .andExpect(authenticated().withUsername(username));
+
+    mockMvc.perform(formLogin("/login").user(username).password("wrong-password"))
+        .andExpect(status().is3xxRedirection())
+        .andExpect(redirectedUrl("/login?error"))
+        .andExpect(unauthenticated());
   }
 
   @Test
