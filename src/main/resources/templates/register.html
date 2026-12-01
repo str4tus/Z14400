@@ -8,7 +8,6 @@
 
 <body>
   <h1>ユーザー登録</h1>
-  <p th:if="${success}" th:text="${success}"></p>
   <p th:if="${error}" th:text="${error}"></p>
   <form method="post" th:action="@{/register}">
     <label for="username">ユーザー名</label>
@@ -17,6 +16,7 @@
     <input id="password" name="password" type="password" required>
     <button type="submit">登録</button>
   </form>
+  <a th:href="@{/}">入口ページへ戻る</a>
 </body>
 
 </html>
