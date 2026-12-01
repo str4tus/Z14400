@@ -67,7 +67,7 @@ class UserLogoutTests {
         .andExpect(status().is3xxRedirection())
         .andExpect(unauthenticated());
 
-    mockMvc.perform(get("/home"))
+    mockMvc.perform(get("/home").session(session))
         .andExpect(status().is3xxRedirection())
         .andExpect(redirectedUrl("/"))
         .andExpect(unauthenticated());
