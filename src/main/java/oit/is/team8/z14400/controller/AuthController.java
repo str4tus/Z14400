@@ -58,6 +58,11 @@ public class AuthController {
     return "login";
   }
 
+  @GetMapping("/logout-complete")
+  public String logoutCompletePage() {
+    return "logout";
+  }
+
   @GetMapping("/register")
   public String registerPage() {
     return "register";

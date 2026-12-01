@@ -27,13 +27,13 @@ public class SecurityConfig {
         .permitAll())
         .logout(logout -> logout
             .logoutUrl("/logout")
-            .logoutSuccessUrl("/login?logout")
+            .logoutSuccessUrl("/logout-complete")
             .permitAll())
         .exceptionHandling(exception -> exception
             // 未認証で保護された画面へアクセスした場合はログイン画面ではなく入口ページへ誘導する
             .authenticationEntryPoint(new LoginUrlAuthenticationEntryPoint("/")))
         .authorizeHttpRequests(authz -> authz
-            .requestMatchers("/", "/login", "/register", "/css/**", "/js/**", "/images/**").permitAll()
+            .requestMatchers("/", "/login", "/register", "/logout-complete", "/css/**", "/js/**", "/images/**").permitAll()
             .requestMatchers("/h2-console/**").permitAll()
             .anyRequest().authenticated())
         .csrf(csrf -> csrf
