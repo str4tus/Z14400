@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 
 import oit.is.team8.z14400.model.User;
@@ -26,6 +27,9 @@ class UserRegistrationTests {
   @Autowired
   private UserMapper userMapper;
 
+  @Autowired
+  private PasswordEncoder passwordEncoder;
+
   @Test
   void 未登録のユーザー名で登録すると完了表示になる() throws Exception {
     mockMvc.perform(post("/register")
@@ -38,7 +42,8 @@ class UserRegistrationTests {
 
     User registeredUser = userMapper.findByUsername("new-user");
     org.junit.jupiter.api.Assertions.assertNotNull(registeredUser);
-    org.junit.jupiter.api.Assertions.assertEquals("pass1234", registeredUser.getPassword());
+    org.junit.jupiter.api.Assertions.assertNotEquals("pass1234", registeredUser.getPassword());
+    org.junit.jupiter.api.Assertions.assertTrue(passwordEncoder.matches("pass1234", registeredUser.getPassword()));
   }
 
   @Test

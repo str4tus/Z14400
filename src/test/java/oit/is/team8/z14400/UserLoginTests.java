@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -28,6 +29,9 @@ class UserLoginTests {
 
   @Autowired
   private UserMapper userMapper;
+
+  @Autowired
+  private PasswordEncoder passwordEncoder;
 
   @Test
   void 未認証でトップページにアクセスするとログインとユーザー登録を選べる入口ページが表示される() throws Exception {
@@ -60,7 +64,7 @@ class UserLoginTests {
   void 登録済みユーザーでログインすると認証されホーム画面へリダイレクトされる() throws Exception {
     String username = "login-success-user";
     String password = "loginpass123";
-    userMapper.insert(new User(username, password));
+    userMapper.insert(new User(username, passwordEncoder.encode(password)));
 
     mockMvc.perform(formLogin("/login").user(username).password(password))
         .andExpect(status().is3xxRedirection())
@@ -96,7 +100,7 @@ class UserLoginTests {
   @Test
   void パスワード不一致でログインすると認証失敗しエラー表示を確認できる() throws Exception {
     String username = "login-fail-user";
-    userMapper.insert(new User(username, "correct-password"));
+    userMapper.insert(new User(username, passwordEncoder.encode("correct-password")));
 
     mockMvc.perform(formLogin("/login").user(username).password("wrong-password"))
         .andExpect(status().is3xxRedirection())

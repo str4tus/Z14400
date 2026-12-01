@@ -10,6 +10,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.ModelMap;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,9 +25,11 @@ public class AuthController {
   private static final MediaType HTML_UTF8 = new MediaType(MediaType.TEXT_HTML, StandardCharsets.UTF_8);
 
   private final UserMapper userMapper;
+  private final PasswordEncoder passwordEncoder;
 
-  public AuthController(UserMapper userMapper) {
+  public AuthController(UserMapper userMapper, PasswordEncoder passwordEncoder) {
     this.userMapper = userMapper;
+    this.passwordEncoder = passwordEncoder;
   }
 
   @GetMapping("/")
@@ -70,7 +73,7 @@ public class AuthController {
       return "register";
     }
 
-    userMapper.insert(new User(username, password));
+    userMapper.insert(new User(username, passwordEncoder.encode(password)));
     model.addAttribute("success", "登録が完了しました");
     return "register";
   }
