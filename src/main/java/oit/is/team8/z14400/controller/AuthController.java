@@ -4,7 +4,6 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -47,10 +46,8 @@ public class AuthController {
   }
 
   @GetMapping("/home")
-  public ResponseEntity<Resource> homePage() {
-    return ResponseEntity.ok()
-        .contentType(HTML_UTF8)
-        .body(new ClassPathResource("static/index.html"));
+  public String homePage() {
+    return "home";
   }
 
   @GetMapping("/login")
