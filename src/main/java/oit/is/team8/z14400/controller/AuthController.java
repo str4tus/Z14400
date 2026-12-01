@@ -74,7 +74,6 @@ public class AuthController {
     }
 
     userMapper.insert(new User(username, passwordEncoder.encode(password)));
-    model.addAttribute("success", "登録が完了しました");
-    return "register";
+    return "redirect:/login?registered";
   }
 }
