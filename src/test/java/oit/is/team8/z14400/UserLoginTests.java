@@ -1,6 +1,7 @@
 package oit.is.team8.z14400;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -44,6 +45,9 @@ class UserLoginTests {
         .andExpect(content().string(containsString("ログイン")))
         .andExpect(content().string(containsString("href=\"/register\"")))
         .andExpect(content().string(containsString("ユーザー登録")))
+        .andExpect(content().string(not(containsString("group-list"))))
+        .andExpect(content().string(not(containsString("task-form"))))
+        .andExpect(content().string(not(containsString("タスク登録"))))
         .andExpect(unauthenticated());
   }
 
@@ -108,7 +112,16 @@ class UserLoginTests {
   void 認証済みユーザーはホーム画面を表示できトップページからもホーム画面へリダイレクトされる() throws Exception {
     mockMvc.perform(get("/home"))
         .andExpect(status().isOk())
-        .andExpect(content().string(containsString("タスク一覧")));
+        .andExpect(view().name("home"))
+        .andExpect(content().string(containsString("id=\"create-group-form\"")))
+        .andExpect(content().string(containsString("id=\"join-group-form\"")))
+        .andExpect(content().string(containsString("id=\"group-list\"")))
+        .andExpect(content().string(containsString("action=\"/logout\"")))
+        .andExpect(content().string(containsString("method=\"post\"")))
+        .andExpect(content().string(containsString("ログアウト")))
+        .andExpect(content().string(containsString("/home.js")))
+        .andExpect(content().string(not(containsString("task-form"))))
+        .andExpect(content().string(not(containsString("タスク登録"))));
 
     mockMvc.perform(get("/"))
         .andExpect(status().is3xxRedirection())
