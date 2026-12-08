@@ -32,11 +32,10 @@ public class GroupPageController {
     User user = requireUser(userDetails);
     Group group = groupMapper.findById(id);
     if (group == null) {
-      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "グループが見つかりません");
+      return "redirect:/home?error=invalid-group";
     }
     if (!groupMapper.isMember(group.getId(), user.getId())) {
-      // 次週Issueで /home リダイレクトとエラー表示へ拡張するため暫定的に403を返す
-      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "グループに所属していません");
+      return "redirect:/home?error=invalid-group";
     }
 
     model.addAttribute("group", group);

@@ -33,6 +33,8 @@
         <button type="submit">参加</button>
       </form>
 
+      <p role="alert" aria-live="assertive"
+        th:if="${param.error != null and param.error[0] == 'invalid-group'}">無効なアドレスです(403)</p>
       <p id="group-error" role="alert" aria-live="polite"></p>
 
       <h3>所属グループ</h3>

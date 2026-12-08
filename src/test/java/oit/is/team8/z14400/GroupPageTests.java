@@ -112,22 +112,33 @@ class GroupPageTests {
 
   @Test
   @WithMockUser(username = "group-page-outsider")
-  void 未所属ユーザーがグループ画面へアクセスすると403になる() throws Exception {
+  void 未所属ユーザーがグループ画面へアクセスするとホームへリダイレクトされる() throws Exception {
     User admin = createUser("group-page-admin-403");
     createUser("group-page-outsider");
     Group group = createGroup("非公開グループ", "SEC123", admin);
 
     mockMvc.perform(get("/groups/" + group.getId()))
-        .andExpect(status().isForbidden());
+        .andExpect(status().is3xxRedirection())
+        .andExpect(redirectedUrl("/home?error=invalid-group"));
   }
 
   @Test
   @WithMockUser(username = "group-page-notfound")
-  void 存在しないグループIDへアクセスすると404になる() throws Exception {
+  void 存在しないグループIDへアクセスするとホームへリダイレクトされる() throws Exception {
     createUser("group-page-notfound");
 
     mockMvc.perform(get("/groups/999999"))
-        .andExpect(status().isNotFound());
+        .andExpect(status().is3xxRedirection())
+        .andExpect(redirectedUrl("/home?error=invalid-group"));
+  }
+
+  @Test
+  @WithMockUser(username = "group-page-home-error")
+  void 無効なグループURLのエラーをホーム画面に表示する() throws Exception {
+    mockMvc.perform(get("/home").param("error", "invalid-group"))
+        .andExpect(status().isOk())
+        .andExpect(view().name("home"))
+        .andExpect(content().string(containsString("無効なアドレスです(403)")));
   }
 
   @Test
