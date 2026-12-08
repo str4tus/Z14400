@@ -1,6 +1,7 @@
 package oit.is.team8.z14400.controller;
 
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 
@@ -42,10 +43,34 @@ public class TaskController {
   }
 
   @GetMapping
-  public List<Task> list(@RequestParam Long groupId, @AuthenticationPrincipal UserDetails user) {
+  public List<Task> list(@RequestParam Long groupId, @RequestParam(required = false) String status,
+      @RequestParam(required = false) String assignee,
+      @RequestParam(required = false) String deadlineFilter,
+      @RequestParam(required = false) String sort,
+      @AuthenticationPrincipal UserDetails user) {
     User currentUser = requireMembership(groupId, user);
     Group group = groupMapper.findById(groupId);
     List<Task> tasks = taskMapper.findAllByGroupId(groupId);
+    LocalDateTime now = LocalDateTime.now();
+    tasks = tasks.stream()
+        .filter(task -> status == null || status.isBlank() || status.equals(task.getStatus()))
+        .filter(task -> assignee == null || assignee.isBlank() || assignee.equals(task.getAssignee()))
+        .filter(task -> switch (deadlineFilter == null ? "" : deadlineFilter) {
+          case "hasDeadline" -> task.getEndAt() != null;
+          case "noDeadline" -> task.getEndAt() == null;
+          case "overdue" -> task.getEndAt() != null && task.getEndAt().isBefore(now);
+          default -> true;
+        })
+        .toList();
+    if ("endAtAsc".equals(sort)) {
+      tasks = tasks.stream()
+          .sorted(Comparator.comparing(Task::getEndAt, Comparator.nullsLast(Comparator.naturalOrder())))
+          .toList();
+    } else if ("endAtDesc".equals(sort)) {
+      tasks = tasks.stream()
+          .sorted(Comparator.comparing(Task::getEndAt, Comparator.nullsLast(Comparator.reverseOrder())))
+          .toList();
+    }
     tasks.forEach(task -> task.setCanDelete(canDelete(task, group, currentUser)));
     return tasks;
   }
