@@ -38,6 +38,35 @@
       <p id="group-error" role="alert" aria-live="polite"></p>
 
       <h3>所属グループ</h3>
+      <div id="home-task-filters" aria-label="タスクの絞り込みと並び替え">
+        <label for="home-status-filter">状態</label>
+        <select id="home-status-filter">
+          <option value="">すべて</option>
+          <option value="未着手">未着手</option>
+          <option value="進行中">進行中</option>
+          <option value="完了">完了</option>
+        </select>
+
+        <label for="home-assignee-filter">担当者</label>
+        <select id="home-assignee-filter">
+          <option value="">すべて</option>
+        </select>
+
+        <label for="home-deadline-filter">期限</label>
+        <select id="home-deadline-filter">
+          <option value="">すべて</option>
+          <option value="hasDeadline">期限あり</option>
+          <option value="noDeadline">期限なし</option>
+          <option value="overdue">期限切れ</option>
+        </select>
+
+        <label for="home-sort">並び替え</label>
+        <select id="home-sort">
+          <option value="order">登録順</option>
+          <option value="endAtAsc">期限が近い順（昇順）</option>
+          <option value="endAtDesc">期限が遠い順（降順）</option>
+        </select>
+      </div>
       <ul id="group-list" aria-live="polite" aria-label="所属グループとタスク"></ul>
     </section>
   </main>
