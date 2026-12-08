@@ -43,43 +43,30 @@ public class TaskController {
   }
 
   @GetMapping
-  public List<Task> list(@RequestParam Long groupId, @RequestParam(required = false) String status,
-      @RequestParam(required = false) String assignee,
-      @RequestParam(required = false) String deadlineFilter,
-      @RequestParam(required = false) String sort,
+    public List<Task> list(@RequestParam(name = "groupId") Long groupId,
+      @RequestParam(name = "status", required = false) String status,
+      @RequestParam(name = "assignee", required = false) String assignee,
+      @RequestParam(name = "deadlineFilter", required = false) String deadlineFilter,
+      @RequestParam(name = "sort", required = false) String sort,
       @AuthenticationPrincipal UserDetails user) {
     Group group = groupMapper.findById(groupId);
     if (group == null) {
       throw new ResponseStatusException(HttpStatus.NOT_FOUND, "グループが見つかりません");
     }
     User currentUser = requireMembership(groupId, user);
-    List<Task> tasks = taskMapper.findAllByGroupId(groupId);
-    LocalDateTime now = LocalDateTime.now();
-    tasks = tasks.stream()
-        .filter(task -> status == null || status.isBlank() || status.equals(task.getStatus()))
-        .filter(task -> assignee == null || assignee.isBlank() || assignee.equals(task.getAssignee()))
-        .filter(task -> switch (deadlineFilter == null ? "" : deadlineFilter) {
-          case "hasDeadline" -> task.getEndAt() != null;
-          case "noDeadline" -> task.getEndAt() == null;
-          case "overdue" -> task.getEndAt() != null && task.getEndAt().isBefore(now);
-          default -> true;
-        })
-        .toList();
-    if ("endAtAsc".equals(sort)) {
-      tasks = tasks.stream()
-          .sorted(Comparator.comparing(Task::getEndAt, Comparator.nullsLast(Comparator.naturalOrder())))
-          .toList();
-    } else if ("endAtDesc".equals(sort)) {
-      tasks = tasks.stream()
-          .sorted(Comparator.comparing(Task::getEndAt, Comparator.nullsLast(Comparator.reverseOrder())))
-          .toList();
-    }
+     List<Task> tasks = filterAndSortTasks(taskMapper.findAllByGroupId(groupId),
+        status, assignee, deadlineFilter, sort);
     tasks.forEach(task -> task.setCanDelete(canDelete(task, group, currentUser)));
     return tasks;
   }
 
   @GetMapping("/home")
-  public List<Map<String, Object>> homeTasks(@AuthenticationPrincipal UserDetails userDetails) {
+  public List<Map<String, Object>> homeTasks(
+      @RequestParam(name = "status", required = false) String status,
+      @RequestParam(name = "assignee", required = false) String assignee,
+      @RequestParam(name = "deadlineFilter", required = false) String deadlineFilter,
+      @RequestParam(name = "sort", required = false) String sort,
+      @AuthenticationPrincipal UserDetails userDetails) {
     if (userDetails == null) {
       throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
     }
@@ -91,8 +78,35 @@ public class TaskController {
     return groupMapper.findGroupsByUserId(currentUser.getId()).stream()
         .map(group -> Map.<String, Object>of(
             "groupId", group.getId(),
-            "tasks", taskMapper.findAllByGroupId(group.getId())))
+            "tasks", filterAndSortTasks(taskMapper.findAllByGroupId(group.getId()),
+                status, assignee, deadlineFilter, sort)))
         .toList();
+  }
+
+  private List<Task> filterAndSortTasks(List<Task> tasks, String status, String assignee,
+      String deadlineFilter, String sort) {
+    LocalDateTime now = LocalDateTime.now();
+    List<Task> filteredTasks = tasks.stream()
+        .filter(task -> status == null || status.isBlank() || status.equals(task.getStatus()))
+        .filter(task -> assignee == null || assignee.isBlank() || assignee.equals(task.getAssignee()))
+        .filter(task -> switch (deadlineFilter == null ? "" : deadlineFilter) {
+          case "hasDeadline" -> task.getEndAt() != null;
+          case "noDeadline" -> task.getEndAt() == null;
+          case "overdue" -> task.getEndAt() != null && task.getEndAt().isBefore(now);
+          default -> true;
+        })
+        .toList();
+    if ("endAtAsc".equals(sort)) {
+      return filteredTasks.stream()
+          .sorted(Comparator.comparing(Task::getEndAt, Comparator.nullsLast(Comparator.naturalOrder())))
+          .toList();
+    }
+    if ("endAtDesc".equals(sort)) {
+      return filteredTasks.stream()
+          .sorted(Comparator.comparing(Task::getEndAt, Comparator.nullsLast(Comparator.reverseOrder())))
+          .toList();
+    }
+    return filteredTasks;
   }
 
   @GetMapping("/csrf")
@@ -116,7 +130,7 @@ public class TaskController {
   }
 
   @PutMapping("/{id}")
-  public Task update(@PathVariable Long id, @RequestBody Task task,
+  public Task update(@PathVariable("id") Long id, @RequestBody Task task,
       @AuthenticationPrincipal UserDetails user) {
     requireMembership(task.getGroupId(), user);
     normalizeTaskDateTime(task);
@@ -164,7 +178,7 @@ public class TaskController {
 
   @DeleteMapping("/{id}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
-  public void delete(@PathVariable Long id, @AuthenticationPrincipal UserDetails user) {
+  public void delete(@PathVariable("id") Long id, @AuthenticationPrincipal UserDetails user) {
     Task task = taskMapper.findById(id);
     if (task == null) {
       throw new ResponseStatusException(HttpStatus.NOT_FOUND);
