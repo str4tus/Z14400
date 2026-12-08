@@ -48,8 +48,11 @@ public class TaskController {
       @RequestParam(required = false) String deadlineFilter,
       @RequestParam(required = false) String sort,
       @AuthenticationPrincipal UserDetails user) {
-    User currentUser = requireMembership(groupId, user);
     Group group = groupMapper.findById(groupId);
+    if (group == null) {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "グループが見つかりません");
+    }
+    User currentUser = requireMembership(groupId, user);
     List<Task> tasks = taskMapper.findAllByGroupId(groupId);
     LocalDateTime now = LocalDateTime.now();
     tasks = tasks.stream()

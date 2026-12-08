@@ -1,13 +1,16 @@
 package oit.is.team8.z14400;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -125,6 +128,39 @@ class TaskListSyncTests {
         .andExpect(jsonPath("$[*].content", not(hasItem("first-group-task"))));
   }
 
+  @Test
+  void グループ解散後のタスク取得は404になり別グループの一覧は維持される() throws Exception {
+    User admin = createUser("dissolve-admin");
+    User viewer = createUser("dissolve-viewer");
+    User otherAdmin = createUser("other-group-admin");
+    Group dissolvedGroup = createGroupForUsers("解散対象グループ", admin, viewer);
+    Group otherGroup = createGroupForUsers("別グループ", otherAdmin, viewer);
+    createTask(dissolvedGroup, "解散対象のタスク");
+    createTask(otherGroup, "別グループのタスク");
+
+    mockMvc.perform(delete("/api/groups/" + dissolvedGroup.getId())
+        .with(user(admin.getUsername()))
+        .with(csrf()))
+        .andExpect(status().isNoContent());
+
+    mockMvc.perform(get("/api/tasks").param("groupId", dissolvedGroup.getId().toString())
+        .with(user(viewer.getUsername())))
+        .andExpect(status().isNotFound());
+
+    mockMvc.perform(get("/api/tasks").param("groupId", otherGroup.getId().toString())
+        .with(user(viewer.getUsername())))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[*].content", hasItem("別グループのタスク")))
+        .andExpect(jsonPath("$[*].content", not(hasItem("解散対象のタスク"))));
+  }
+
+  @Test
+  void 解散通知付きホーム画面に通知を表示する() throws Exception {
+    mockMvc.perform(get("/home").param("notice", "dissolved").with(user("dissolve-viewer")))
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString("グループが解散されました")));
+  }
+
   private void createTask(Group group, String content) {
     Task task = new Task();
     task.setGroupId(group.getId());
@@ -157,6 +193,15 @@ class TaskListSyncTests {
   private Group createGroupForUser(User user) {
     Group group = groupMapper.save(new Group("複数グループテスト", user.getId()));
     groupMapper.insertMembership(group.getId(), user.getId());
+    return group;
+  }
+
+  private Group createGroupForUsers(String name, User admin, User... members) {
+    Group group = groupMapper.save(new Group(name, admin.getId()));
+    groupMapper.insertMembership(group.getId(), admin.getId());
+    for (User member : members) {
+      groupMapper.insertMembership(group.getId(), member.getId());
+    }
     return group;
   }
 }
