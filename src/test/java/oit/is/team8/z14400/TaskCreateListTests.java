@@ -353,6 +353,103 @@ class TaskCreateListTests {
         .andExpect(jsonPath("$[0].tasks", hasSize(0)));
   }
 
+    @Test
+    @WithMockUser(username = "task-user")
+    void ホーム用タスク一覧を状態担当者期限で絞り込む() throws Exception {
+    Group firstGroup = createGroup("task-user");
+    User anotherUser = new User("another-user", "encoded-password");
+    userMapper.insert(anotherUser);
+
+    Group secondGroup = groupMapper.save(new Group("別の所属グループ", anotherUser.getId()));
+    groupMapper.insertMembership(secondGroup.getId(), anotherUser.getId());
+    groupMapper.insertMembership(secondGroup.getId(), userMapper.findByUsername("task-user").getId());
+
+    Group emptyGroup = groupMapper.save(new Group("空のグループ", anotherUser.getId()));
+    groupMapper.insertMembership(emptyGroup.getId(), anotherUser.getId());
+    groupMapper.insertMembership(emptyGroup.getId(), userMapper.findByUsername("task-user").getId());
+
+    createTask(firstGroup, "一致するタスク1", "alice", "進行中", LocalDateTime.now().plusDays(1));
+    createTask(firstGroup, "状態が異なる", "alice", "未着手", LocalDateTime.now().plusDays(1));
+    createTask(firstGroup, "担当者が異なる", "bob", "進行中", LocalDateTime.now().plusDays(1));
+    createTask(firstGroup, "期限なし", "alice", "進行中", null);
+    createTask(firstGroup, "期限切れ", "alice", "完了", LocalDateTime.now().minusDays(1));
+    createTask(secondGroup, "一致するタスク2", "alice", "進行中", LocalDateTime.now().plusDays(2));
+
+    mockMvc.perform(get("/api/tasks/home")
+      .param("status", "進行中")
+      .param("assignee", "alice")
+      .param("deadlineFilter", "hasDeadline"))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$", hasSize(3)))
+      .andExpect(jsonPath("$[0].groupId", is(firstGroup.getId().intValue())))
+      .andExpect(jsonPath("$[0].tasks", hasSize(1)))
+      .andExpect(jsonPath("$[0].tasks[0].content", is("一致するタスク1")))
+      .andExpect(jsonPath("$[1].groupId", is(secondGroup.getId().intValue())))
+      .andExpect(jsonPath("$[1].tasks", hasSize(1)))
+      .andExpect(jsonPath("$[1].tasks[0].content", is("一致するタスク2")))
+      .andExpect(jsonPath("$[2].groupId", is(emptyGroup.getId().intValue())))
+      .andExpect(jsonPath("$[2].tasks", hasSize(0)));
+
+    mockMvc.perform(get("/api/tasks/home").param("deadlineFilter", "noDeadline"))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$[0].tasks", hasSize(1)))
+      .andExpect(jsonPath("$[0].tasks[0].content", is("期限なし")));
+
+    mockMvc.perform(get("/api/tasks/home").param("deadlineFilter", "overdue"))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$[0].tasks", hasSize(1)))
+      .andExpect(jsonPath("$[0].tasks[0].content", is("期限切れ")));
+    }
+
+    @Test
+    @WithMockUser(username = "task-user")
+    void ホーム用タスク一覧をグループごとに期限順で並び替えて期限なしを末尾にする() throws Exception {
+    Group firstGroup = createGroup("task-user");
+    User anotherUser = new User("another-user", "encoded-password");
+    userMapper.insert(anotherUser);
+    Group secondGroup = groupMapper.save(new Group("別の所属グループ", anotherUser.getId()));
+    groupMapper.insertMembership(secondGroup.getId(), anotherUser.getId());
+    groupMapper.insertMembership(secondGroup.getId(), userMapper.findByUsername("task-user").getId());
+
+    LocalDateTime now = LocalDateTime.now();
+    createTask(firstGroup, "登録順1", "task-user", "未着手", now.plusDays(10));
+    createTask(firstGroup, "期限なし", "task-user", "未着手", null);
+    createTask(firstGroup, "期限近い", "task-user", "未着手", now.plusDays(2));
+    createTask(firstGroup, "期限中", "task-user", "未着手", now.plusDays(5));
+    createTask(secondGroup, "別グループの登録順", "task-user", "未着手", now.plusDays(9));
+    createTask(secondGroup, "別グループの期限なし", "task-user", "未着手", null);
+    createTask(secondGroup, "別グループの期限近い", "task-user", "未着手", now.plusDays(3));
+
+    mockMvc.perform(get("/api/tasks/home").param("sort", "order"))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$[0].tasks[0].content", is("登録順1")))
+      .andExpect(jsonPath("$[0].tasks[1].content", is("期限なし")))
+      .andExpect(jsonPath("$[0].tasks[2].content", is("期限近い")))
+      .andExpect(jsonPath("$[0].tasks[3].content", is("期限中")))
+      .andExpect(jsonPath("$[1].tasks[0].content", is("別グループの登録順")))
+      .andExpect(jsonPath("$[1].tasks[1].content", is("別グループの期限なし")));
+
+    mockMvc.perform(get("/api/tasks/home").param("sort", "endAtAsc"))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$[0].tasks[0].content", is("期限近い")))
+      .andExpect(jsonPath("$[0].tasks[1].content", is("期限中")))
+      .andExpect(jsonPath("$[0].tasks[2].content", is("登録順1")))
+      .andExpect(jsonPath("$[0].tasks[3].content", is("期限なし")))
+      .andExpect(jsonPath("$[1].tasks[0].content", is("別グループの期限近い")))
+      .andExpect(jsonPath("$[1].tasks[1].content", is("別グループの登録順")))
+      .andExpect(jsonPath("$[1].tasks[2].content", is("別グループの期限なし")));
+
+    mockMvc.perform(get("/api/tasks/home").param("sort", "endAtDesc"))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$[0].tasks[0].content", is("登録順1")))
+      .andExpect(jsonPath("$[0].tasks[1].content", is("期限中")))
+      .andExpect(jsonPath("$[0].tasks[2].content", is("期限近い")))
+      .andExpect(jsonPath("$[0].tasks[3].content", is("期限なし")))
+      .andExpect(jsonPath("$[1].tasks[0].content", is("別グループの登録順")))
+      .andExpect(jsonPath("$[1].tasks[1].content", is("別グループの期限近い")))
+      .andExpect(jsonPath("$[1].tasks[2].content", is("別グループの期限なし")));
+    }
+
       @Test
       @WithMockUser(username = "task-user")
       void タスク一覧を状態担当者期限で絞り込める() throws Exception {
