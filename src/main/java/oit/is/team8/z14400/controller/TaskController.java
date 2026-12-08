@@ -50,6 +50,23 @@ public class TaskController {
     return tasks;
   }
 
+  @GetMapping("/home")
+  public List<Map<String, Object>> homeTasks(@AuthenticationPrincipal UserDetails userDetails) {
+    if (userDetails == null) {
+      throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+    }
+    User currentUser = userMapper.findByUsername(userDetails.getUsername());
+    if (currentUser == null) {
+      throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+    }
+
+    return groupMapper.findGroupsByUserId(currentUser.getId()).stream()
+        .map(group -> Map.<String, Object>of(
+            "groupId", group.getId(),
+            "tasks", taskMapper.findAllByGroupId(group.getId())))
+        .toList();
+  }
+
   @GetMapping("/csrf")
   public Map<String, String> csrfToken(CsrfToken csrfToken) {
     return Map.of("token", csrfToken.getToken());

@@ -310,6 +310,58 @@ class TaskCreateListTests {
         .andExpect(jsonPath("$.endAt", nullValue()));
   }
 
+  @Test
+  @WithMockUser(username = "task-user")
+  void ホーム用タスク一覧は所属全グループのタスクだけを返す() throws Exception {
+    Group firstGroup = createGroup("task-user");
+    User anotherUser = new User("another-user", "encoded-password");
+    userMapper.insert(anotherUser);
+
+    Group secondGroup = groupMapper.save(new Group("別の所属グループ", anotherUser.getId()));
+    groupMapper.insertMembership(secondGroup.getId(), anotherUser.getId());
+    groupMapper.insertMembership(secondGroup.getId(), userMapper.findByUsername("task-user").getId());
+
+    Group notMemberGroup = groupMapper.save(new Group("未所属グループ", anotherUser.getId()));
+    groupMapper.insertMembership(notMemberGroup.getId(), anotherUser.getId());
+
+    createTask(firstGroup, "所属グループのタスク", "task-user");
+    createTask(secondGroup, "別グループのタスク", "another-user");
+    createTask(notMemberGroup, "未所属グループのタスク", "another-user");
+
+    mockMvc.perform(get("/api/tasks/home"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$", hasSize(2)))
+        .andExpect(jsonPath("$[0].groupId", is(firstGroup.getId().intValue())))
+        .andExpect(jsonPath("$[0].tasks", hasSize(1)))
+        .andExpect(jsonPath("$[0].tasks[0].content", is("所属グループのタスク")))
+        .andExpect(jsonPath("$[1].groupId", is(secondGroup.getId().intValue())))
+        .andExpect(jsonPath("$[1].tasks", hasSize(1)))
+        .andExpect(jsonPath("$[1].tasks[0].content", is("別グループのタスク")));
+  }
+
+  @Test
+  @WithMockUser(username = "task-user")
+  void ホーム用タスク一覧はタスクがない所属グループも返す() throws Exception {
+    Group group = createGroup("task-user");
+
+    mockMvc.perform(get("/api/tasks/home"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$", hasSize(1)))
+        .andExpect(jsonPath("$[0].groupId", is(group.getId().intValue())))
+        .andExpect(jsonPath("$[0].tasks", hasSize(0)));
+  }
+
+  private Task createTask(Group group, String content, String creator) {
+    Task task = new Task();
+    task.setGroupId(group.getId());
+    task.setCreator(creator);
+    task.setContent(content);
+    task.setAssignee(creator);
+    task.setStatus("未着手");
+    taskMapper.insert(task);
+    return task;
+  }
+
   private Group createGroup(String username) {
     User user = new User(username, "encoded-password");
     userMapper.insert(user);
