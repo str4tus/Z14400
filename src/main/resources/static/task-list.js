@@ -8,11 +8,16 @@ const formTitle = document.querySelector('#task-form-title');
 const submitTask = document.querySelector('#submit-task');
 const groupError = document.querySelector('#group-error');
 const dissolveGroupButton = document.querySelector('#dissolve-group-button');
+const statusFilter = document.querySelector('#filter-status');
+const assigneeFilter = document.querySelector('#filter-assignee');
+const deadlineFilter = document.querySelector('#filter-deadline');
+const taskSort = document.querySelector('#sort-tasks');
 
 const currentGroupId = Number(groupPage?.dataset.groupId);
 const currentGroupName = groupPage?.dataset.groupName ?? '';
 let editingTaskId = null;
 let taskLoadSequence = 0;
+let currentUserRequest = null;
 
 function showCreateZone() {
   listZone.hidden = true;
@@ -96,6 +101,36 @@ async function deleteTask(id) {
   }
 }
 
+function getCurrentUsername() {
+  if (!currentUserRequest) {
+    currentUserRequest = fetch('/api/tasks/current-user')
+      .then((response) => {
+        if (!response.ok) throw new Error('ログインユーザーを取得できませんでした');
+        return response.json();
+      })
+      .then((user) => user.username);
+  }
+  return currentUserRequest;
+}
+
+function updateAssigneeOptions(tasks, username) {
+  const selectedAssignee = assigneeFilter.value;
+  const assignees = new Set([username, ...tasks.map((task) => task.assignee)].filter(Boolean));
+  if (selectedAssignee) assignees.add(selectedAssignee);
+
+  const allOption = document.createElement('option');
+  allOption.value = '';
+  allOption.textContent = 'すべて';
+  assigneeFilter.replaceChildren(allOption);
+  assignees.forEach((assignee) => {
+    const option = document.createElement('option');
+    option.value = assignee;
+    option.textContent = assignee;
+    assigneeFilter.append(option);
+  });
+  assigneeFilter.value = selectedAssignee;
+}
+
 async function loadTasks() {
   if (!Number.isFinite(currentGroupId)) {
     renderTasks([]);
@@ -105,7 +140,24 @@ async function loadTasks() {
   const response = await fetch(`/api/tasks?groupId=${currentGroupId}`, { cache: 'no-store' });
   if (requestSequence !== taskLoadSequence) return;
   if (!response.ok) throw new Error('一覧を取得できませんでした');
-  const tasks = await response.json();
+  const allTasks = await response.json();
+  const username = await getCurrentUsername();
+  if (requestSequence !== taskLoadSequence) return;
+  updateAssigneeOptions(allTasks, username);
+
+  const params = new URLSearchParams({ groupId: String(currentGroupId) });
+  if (statusFilter.value) params.set('status', statusFilter.value);
+  if (assigneeFilter.value) params.set('assignee', assigneeFilter.value);
+  if (deadlineFilter.value) params.set('deadlineFilter', deadlineFilter.value);
+  if (taskSort.value !== 'order') params.set('sort', taskSort.value);
+
+  let tasks = allTasks;
+  if (params.size > 1) {
+    const filteredResponse = await fetch(`/api/tasks?${params}`, { cache: 'no-store' });
+    if (requestSequence !== taskLoadSequence) return;
+    if (!filteredResponse.ok) throw new Error('一覧を取得できませんでした');
+    tasks = await filteredResponse.json();
+  }
   if (requestSequence === taskLoadSequence) {
     renderTasks(tasks);
   }
@@ -185,6 +237,14 @@ form.addEventListener('submit', async (event) => {
 if (dissolveGroupButton) {
   dissolveGroupButton.addEventListener('click', dissolveGroup);
 }
+
+document.querySelectorAll('#task-filters select').forEach((filter) => {
+  filter.addEventListener('change', () => {
+    loadTasks().catch((error) => {
+      formError.textContent = error.message;
+    });
+  });
+});
 
 const taskStartAtInput = form.elements.startAt;
 const taskEndAtInput = form.elements.endAt;
