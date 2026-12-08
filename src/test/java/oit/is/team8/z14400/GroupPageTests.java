@@ -60,6 +60,8 @@ class GroupPageTests {
         .andExpect(content().string(containsString("data-group-id=\"" + group.getId() + "\"")))
         .andExpect(content().string(containsString("開発チームA")))
         .andExpect(content().string(containsString("ABC123")))
+        .andExpect(content().string(containsString("id=\"copy-join-id-button\"")))
+        .andExpect(content().string(containsString("id=\"copy-join-id-status\"")))
         .andExpect(content().string(containsString("href=\"/home\"")))
         .andExpect(content().string(containsString("id=\"task-list-zone\"")))
         .andExpect(content().string(containsString("id=\"task-form\"")))
@@ -82,11 +84,22 @@ class GroupPageTests {
         .andExpect(content().string(containsString("data-group-id=\"" + group.getId() + "\"")))
         .andExpect(content().string(containsString("開発チームB")))
         .andExpect(content().string(containsString("DEF456")))
+        .andExpect(content().string(containsString("id=\"copy-join-id-button\"")))
+        .andExpect(content().string(containsString("id=\"copy-join-id-status\"")))
         .andExpect(content().string(containsString("href=\"/home\"")))
         .andExpect(content().string(containsString("id=\"task-list-zone\"")))
         .andExpect(content().string(containsString("id=\"task-form\"")))
         .andExpect(content().string(not(containsString("dissolve-group-button"))))
         .andExpect(content().string(not(containsString("グループを解散"))));
+  }
+
+  @Test
+  @WithMockUser(username = "group-page-home")
+  void ホーム画面には参加IDコピー機能が表示されない() throws Exception {
+    mockMvc.perform(get("/home"))
+        .andExpect(status().isOk())
+        .andExpect(view().name("home"))
+        .andExpect(content().string(not(containsString("id=\"copy-join-id-button\""))));
   }
 
   @Test

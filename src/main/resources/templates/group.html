@@ -13,6 +13,8 @@
       <a th:href="@{/home}">ホームへ戻る</a>
       <h1 th:text="${group.name}">グループ名</h1>
       <p>参加ID: <span id="group-join-id" th:text="${group.joinId}">000000</span></p>
+      <button id="copy-join-id-button" type="button">コピー</button>
+      <p id="copy-join-id-status" role="status" aria-live="polite"></p>
       <button th:if="${canDissolve}" id="dissolve-group-button" type="button">グループを解散</button>
       <p id="group-error" role="alert" aria-live="polite"></p>
     </header>
