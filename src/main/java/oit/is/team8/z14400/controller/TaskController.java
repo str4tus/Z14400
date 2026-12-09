@@ -49,9 +49,12 @@ public class TaskController {
       @RequestParam(name = "deadlineFilter", required = false) String deadlineFilter,
       @RequestParam(name = "sort", required = false) String sort,
       @AuthenticationPrincipal UserDetails user) {
-    User currentUser = requireMembership(groupId, user);
     Group group = groupMapper.findById(groupId);
-    List<Task> tasks = filterAndSortTasks(taskMapper.findAllByGroupId(groupId),
+    if (group == null) {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "グループが見つかりません");
+    }
+    User currentUser = requireMembership(groupId, user);
+     List<Task> tasks = filterAndSortTasks(taskMapper.findAllByGroupId(groupId),
         status, assignee, deadlineFilter, sort);
     tasks.forEach(task -> task.setCanDelete(canDelete(task, group, currentUser)));
     return tasks;

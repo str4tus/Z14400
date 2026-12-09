@@ -174,6 +174,18 @@ function updateAssigneeOptions(tasks, username) {
   assigneeFilter.value = selectedAssignee;
 }
 
+function redirectForGroupAccessError(response) {
+  if (response.status === 404) {
+    window.location.assign('/home?notice=dissolved');
+    return true;
+  }
+  if (response.status === 403) {
+    window.location.assign('/home?error=invalid-group');
+    return true;
+  }
+  return false;
+}
+
 async function loadTasks() {
   if (!Number.isFinite(currentGroupId)) {
     renderTasks([]);
@@ -182,7 +194,10 @@ async function loadTasks() {
   const requestSequence = ++taskLoadSequence;
   const response = await fetch(`/api/tasks?groupId=${currentGroupId}`, { cache: 'no-store' });
   if (requestSequence !== taskLoadSequence) return;
-  if (!response.ok) throw new Error('一覧を取得できませんでした');
+  if (!response.ok) {
+    if (redirectForGroupAccessError(response)) return;
+    throw new Error('一覧を取得できませんでした');
+  }
   const allTasks = await response.json();
   const username = await getCurrentUsername();
   if (requestSequence !== taskLoadSequence) return;
@@ -198,7 +213,10 @@ async function loadTasks() {
   if (params.size > 1) {
     const filteredResponse = await fetch(`/api/tasks?${params}`, { cache: 'no-store' });
     if (requestSequence !== taskLoadSequence) return;
-    if (!filteredResponse.ok) throw new Error('一覧を取得できませんでした');
+    if (!filteredResponse.ok) {
+      if (redirectForGroupAccessError(filteredResponse)) return;
+      throw new Error('一覧を取得できませんでした');
+    }
     tasks = await filteredResponse.json();
   }
   if (requestSequence === taskLoadSequence) {
@@ -303,7 +321,7 @@ loadTasks().catch((error) => {
 });
 
 setInterval(() => {
-  if (!document.hidden && createZone.hidden) {
+  if (!document.hidden) {
     loadTasks().catch((error) => {
       formError.textContent = error.message;
     });
