@@ -21,6 +21,7 @@ const currentGroupName = groupPage?.dataset.groupName ?? '';
 let editingTaskId = null;
 let taskLoadSequence = 0;
 let currentUserRequest = null;
+let memberLoadSequence = 0;
 
 function showCreateZone() {
   listZone.hidden = true;
@@ -323,6 +324,40 @@ loadTasks().catch((error) => {
 setInterval(() => {
   if (!document.hidden) {
     loadTasks().catch((error) => {
+      formError.textContent = error.message;
+    });
+  }
+}, 3000);
+
+async function loadMembers() {
+  if (!Number.isFinite(currentGroupId)) return;
+  const requestSequence = ++memberLoadSequence;
+  const response = await fetch(`/api/groups/${currentGroupId}/members`, { cache: 'no-store' });
+  if (requestSequence !== memberLoadSequence) return;
+  if (!response.ok) {
+    if (redirectForGroupAccessError(response)) return;
+    throw new Error('所属メンバー一覧を取得できませんでした');
+  }
+  const data = await response.json();
+  if (requestSequence !== memberLoadSequence) return;
+
+  const memberList = document.querySelector('#member-list');
+  if (!memberList) return;
+  memberList.replaceChildren();
+  data.members.forEach((member) => {
+    const item = document.createElement('li');
+    item.textContent = member.admin ? `${member.username} (管理者)` : member.username;
+    memberList.append(item);
+  });
+}
+
+loadMembers().catch((error) => {
+  formError.textContent = error.message;
+});
+
+setInterval(() => {
+  if (!document.hidden) {
+    loadMembers().catch((error) => {
       formError.textContent = error.message;
     });
   }
