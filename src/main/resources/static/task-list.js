@@ -8,6 +8,7 @@ const formTitle = document.querySelector('#task-form-title');
 const submitTask = document.querySelector('#submit-task');
 const groupError = document.querySelector('#group-error');
 const dissolveGroupButton = document.querySelector('#dissolve-group-button');
+const leaveGroupButton = document.querySelector('#leave-group-button');
 const groupJoinId = document.querySelector('#group-join-id');
 const copyJoinIdButton = document.querySelector('#copy-join-id-button');
 const copyJoinIdStatus = document.querySelector('#copy-join-id-status');
@@ -245,6 +246,26 @@ async function dissolveGroup() {
   }
 }
 
+async function leaveGroup() {
+  if (!Number.isFinite(currentGroupId)) return;
+  if (!window.confirm(`「${currentGroupName}」から脱退しますか？`)) return;
+  groupError.textContent = '';
+  try {
+    const response = await fetch(`/api/groups/${currentGroupId}/members/me`, {
+      method: 'DELETE',
+      headers: { 'X-CSRF-TOKEN': await groupCsrfToken() }
+    });
+    if (!response.ok) {
+      throw new Error(response.status === 400
+        ? '管理者は権限譲渡またはグループ解散が必要です'
+        : 'グループを脱退できませんでした');
+    }
+    window.location.assign('/home');
+  } catch (error) {
+    groupError.textContent = error.message;
+  }
+}
+
 document.querySelector('#show-create').addEventListener('click', () => {
   editingTaskId = null;
   formError.textContent = '';
@@ -298,6 +319,10 @@ form.addEventListener('submit', async (event) => {
 
 if (dissolveGroupButton) {
   dissolveGroupButton.addEventListener('click', dissolveGroup);
+}
+
+if (leaveGroupButton) {
+  leaveGroupButton.addEventListener('click', leaveGroup);
 }
 
 if (copyJoinIdButton) {
