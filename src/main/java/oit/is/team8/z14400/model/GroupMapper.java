@@ -132,6 +132,9 @@ public interface GroupMapper {
   @Delete("DELETE FROM group_memberships WHERE group_id = #{groupId}")
   int deleteMembershipByGroupId(@Param("groupId") Long groupId);
 
+  @Delete("DELETE FROM group_memberships WHERE group_id = #{groupId} AND user_id = #{userId}")
+  int deleteMembership(@Param("groupId") Long groupId, @Param("userId") Long userId);
+
   @Delete("DELETE FROM task_groups WHERE id = #{id}")
   int deleteById(@Param("id") Long id);
 

@@ -6,6 +6,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -196,6 +197,87 @@ class GroupControllerTests {
         .andExpect(status().isNoContent());
 
     org.assertj.core.api.Assertions.assertThat(groupMapper.findGroupsByUserId(member.getId())).isEmpty();
+  }
+
+  @Test
+  @WithMockUser(username = "leave-member")
+  void 一般メンバーは所属だけを解除してタスクを残して脱退できる() throws Exception {
+    User admin = createUser("leave-admin");
+    User member = createUser("leave-member");
+    Group group = groupMapper.save(new Group("脱退テスト", "LEV123", admin.getId()));
+    groupMapper.insertMembership(group.getId(), admin.getId());
+    groupMapper.insertMembership(group.getId(), member.getId());
+    Task task = createTask(group, "leave-member", "脱退後も残すタスク");
+
+    mockMvc.perform(delete("/api/groups/" + group.getId() + "/members/me").with(csrf()))
+        .andExpect(status().isNoContent());
+
+    org.assertj.core.api.Assertions.assertThat(groupMapper.isMember(group.getId(), member.getId())).isFalse();
+    org.assertj.core.api.Assertions.assertThat(groupMapper.findGroupsByUserId(member.getId())).isEmpty();
+    org.assertj.core.api.Assertions.assertThat(taskMapper.findById(task.getId())).isNotNull();
+    org.assertj.core.api.Assertions.assertThat(groupMapper.findById(group.getId())).isNotNull();
+  }
+
+  @Test
+  @WithMockUser(username = "leave-admin-user")
+  void 管理者は脱退APIを直接呼び出しても拒否される() throws Exception {
+    User admin = createUser("leave-admin-user");
+    Group group = groupMapper.save(new Group("管理者脱退拒否", "ADM123", admin.getId()));
+    groupMapper.insertMembership(group.getId(), admin.getId());
+
+    mockMvc.perform(delete("/api/groups/" + group.getId() + "/members/me").with(csrf()))
+        .andExpect(status().isBadRequest());
+
+    org.assertj.core.api.Assertions.assertThat(groupMapper.isMember(group.getId(), admin.getId())).isTrue();
+  }
+
+  @Test
+  @WithMockUser(username = "leave-outsider")
+  void 未所属ユーザーは脱退APIを直接呼び出しても拒否される() throws Exception {
+    createUser("leave-outsider");
+    User admin = createUser("leave-outsider-admin");
+    Group group = groupMapper.save(new Group("未所属脱退拒否", "OUT123", admin.getId()));
+    groupMapper.insertMembership(group.getId(), admin.getId());
+
+    mockMvc.perform(delete("/api/groups/" + group.getId() + "/members/me").with(csrf()))
+        .andExpect(status().isForbidden());
+  }
+
+  @Test
+  @WithMockUser(username = "leave-not-found-user")
+  void 存在しないグループの脱退APIは404になる() throws Exception {
+    createUser("leave-not-found-user");
+
+    mockMvc.perform(delete("/api/groups/999999/members/me").with(csrf()))
+        .andExpect(status().isNotFound());
+  }
+
+  @Test
+  @WithMockUser(username = "leave-button-member")
+  void 一般メンバーのグループ画面には脱退ボタンが表示される() throws Exception {
+    User admin = createUser("leave-button-admin");
+    User member = createUser("leave-button-member");
+    Group group = groupMapper.save(new Group("脱退ボタン", "BUT123", admin.getId()));
+    groupMapper.insertMembership(group.getId(), admin.getId());
+    groupMapper.insertMembership(group.getId(), member.getId());
+
+    mockMvc.perform(get("/groups/" + group.getId()))
+        .andExpect(status().isOk())
+        .andExpect(content().string(org.hamcrest.Matchers.containsString("id=\"leave-group-button\"")))
+        .andExpect(content().string(org.hamcrest.Matchers.containsString("グループを脱退")));
+  }
+
+  @Test
+  @WithMockUser(username = "leave-button-admin")
+  void 管理者のグループ画面には脱退ボタンが表示されない() throws Exception {
+    User admin = createUser("leave-button-admin");
+    Group group = groupMapper.save(new Group("管理者脱退ボタン", "ADM456", admin.getId()));
+    groupMapper.insertMembership(group.getId(), admin.getId());
+
+    mockMvc.perform(get("/groups/" + group.getId()))
+        .andExpect(status().isOk())
+        .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("id=\"leave-group-button\""))))
+        .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("グループを脱退"))));
   }
 
   private User createUser(String username) {

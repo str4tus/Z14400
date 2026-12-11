@@ -17,6 +17,7 @@
       </p>
       <p id="copy-join-id-status" role="status" aria-live="polite"></p>
       <button th:if="${canDissolve}" id="dissolve-group-button" type="button">グループを解散</button>
+      <button th:if="${!canDissolve}" id="leave-group-button" type="button">グループを脱退</button>
       <p id="group-error" role="alert" aria-live="polite"></p>
     </header>
 

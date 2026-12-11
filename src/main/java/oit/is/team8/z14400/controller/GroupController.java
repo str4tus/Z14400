@@ -136,6 +136,27 @@ public class GroupController {
         "canDissolve", user.getId().equals(group.getAdminUserId()));
   }
 
+  @DeleteMapping("/{id}/members/me")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  @Transactional
+  public void leave(@PathVariable Long id,
+      @AuthenticationPrincipal UserDetails userDetails) {
+    User user = requireUser(userDetails);
+    Group group = groupMapper.findById(id);
+    if (group == null) {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    }
+    if (!groupMapper.isMember(group.getId(), user.getId())) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    }
+    if (group.getAdminUserId().equals(user.getId())) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+          "管理者は権限譲渡またはグループ解散が必要です");
+    }
+
+    groupMapper.deleteMembership(group.getId(), user.getId());
+  }
+
   private User requireUser(UserDetails userDetails) {
     if (userDetails == null) {
       throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
