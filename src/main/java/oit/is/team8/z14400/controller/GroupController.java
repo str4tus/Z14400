@@ -1,5 +1,6 @@
 package oit.is.team8.z14400.controller;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -105,6 +106,34 @@ public class GroupController {
     taskMapper.deleteByGroupId(id);
     groupMapper.deleteMembershipByGroupId(id);
     groupMapper.deleteById(id);
+  }
+
+  @GetMapping("/{id}/members")
+  public Map<String, Object> members(@PathVariable Long id,
+      @AuthenticationPrincipal UserDetails userDetails) {
+    User user = requireUser(userDetails);
+    Group group = groupMapper.findById(id);
+    if (group == null) {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    }
+    if (!groupMapper.isMember(group.getId(), user.getId())) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    }
+
+    List<Map<String, Object>> members = new ArrayList<>();
+    for (User member : groupMapper.findMembersByGroupId(group.getId())) {
+      Map<String, Object> memberInfo = new java.util.HashMap<>();
+      memberInfo.put("id", member.getId());
+      memberInfo.put("username", member.getUsername());
+      memberInfo.put("admin", member.getId().equals(group.getAdminUserId()));
+      members.add(memberInfo);
+    }
+
+    return Map.of(
+        "members", members,
+        "adminUserId", group.getAdminUserId(),
+        "currentUserId", user.getId(),
+        "canDissolve", user.getId().equals(group.getAdminUserId()));
   }
 
   private User requireUser(UserDetails userDetails) {

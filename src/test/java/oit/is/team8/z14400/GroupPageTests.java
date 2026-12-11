@@ -6,6 +6,7 @@ import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
@@ -189,5 +190,91 @@ class GroupPageTests {
     task.setStartAt(LocalDateTime.of(2026, 12, 2, 10, 0));
     task.setEndAt(LocalDateTime.of(2026, 12, 2, 11, 0));
     taskMapper.insert(task);
+  }
+}
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@Transactional
+class GroupPageMemberTests {
+
+  @Autowired
+  private MockMvc mockMvc;
+
+  @Autowired
+  private UserMapper userMapper;
+
+  @Autowired
+  private GroupMapper groupMapper;
+
+  @Test
+  @WithMockUser(username = "member-list-admin")
+  void 所属メンバー一覧APIで管理者と一般メンバーを判定できる() throws Exception {
+    User admin = createUser("member-list-admin");
+    User member = createUser("member-list-member");
+    Group group = createGroup("メンバー一覧チーム", "MEM001", admin, member);
+
+    mockMvc.perform(get("/api/groups/" + group.getId() + "/members"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.adminUserId", is(admin.getId().intValue())))
+        .andExpect(jsonPath("$.currentUserId", is(admin.getId().intValue())))
+        .andExpect(jsonPath("$.canDissolve", is(true)))
+        .andExpect(jsonPath("$.members[0].username", is("member-list-admin")))
+        .andExpect(jsonPath("$.members[0].admin", is(true)))
+        .andExpect(jsonPath("$.members[1].username", is("member-list-member")))
+        .andExpect(jsonPath("$.members[1].admin", is(false)));
+
+    mockMvc.perform(get("/groups/" + group.getId()))
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString("id=\"member-list-zone\"")))
+        .andExpect(content().string(containsString("id=\"member-list\"")));
+  }
+
+  @Test
+  @WithMockUser(username = "member-list-joiner")
+  void 新しいメンバー参加後に所属メンバー一覧へ追加される() throws Exception {
+    User admin = createUser("member-list-existing-admin");
+    User joiner = createUser("member-list-joiner");
+    Group group = createGroup("参加同期チーム", "JOIN54", admin);
+
+    mockMvc.perform(get("/api/groups/" + group.getId() + "/members"))
+        .andExpect(status().isForbidden());
+
+    mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/groups/join")
+        .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+        .content("{\"joinId\":\"JOIN54\"}"))
+        .andExpect(status().isOk());
+
+    mockMvc.perform(get("/api/groups/" + group.getId() + "/members"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.members[*].id", hasItem(joiner.getId().intValue())))
+        .andExpect(jsonPath("$.members[*].username", hasItem("member-list-joiner")));
+  }
+
+  @Test
+  @WithMockUser(username = "member-list-outsider")
+  void 未所属ユーザーは所属メンバー一覧APIを取得できない() throws Exception {
+    createUser("member-list-outsider");
+    User admin = createUser("member-list-private-admin");
+    Group group = createGroup("非公開メンバー一覧", "PRV123", admin);
+
+    mockMvc.perform(get("/api/groups/" + group.getId() + "/members"))
+        .andExpect(status().isForbidden());
+  }
+
+  private User createUser(String username) {
+    User user = new User(username, "encoded-password");
+    userMapper.insert(user);
+    return user;
+  }
+
+  private Group createGroup(String name, String joinId, User admin, User... members) {
+    Group group = groupMapper.save(new Group(name, joinId, admin.getId()));
+    groupMapper.insertMembership(group.getId(), admin.getId());
+    for (User member : members) {
+      groupMapper.insertMembership(group.getId(), member.getId());
+    }
+    return group;
   }
 }
