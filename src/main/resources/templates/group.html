@@ -5,6 +5,42 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title th:text="${group.name} + ' | タスク管理'">グループ | タスク管理</title>
+  <style>
+    .assignee-combobox {
+      position: relative;
+      display: inline-block;
+    }
+
+    .assignee-options {
+      position: absolute;
+      top: 100%;
+      left: 0;
+      min-width: 100%;
+      max-height: 12rem;
+      overflow-y: auto;
+      margin: 0.125rem 0 0;
+      padding: 0;
+      list-style: none;
+      background-color: #ffffff;
+      border: 1px solid #888888;
+      z-index: 10;
+    }
+
+    .assignee-options[hidden] {
+      display: none;
+    }
+
+    .assignee-option {
+      padding: 0.375rem 0.5rem;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .assignee-option:hover,
+    .assignee-option.is-active {
+      background-color: #e6f0ff;
+    }
+  </style>
 </head>
 
 <body>
@@ -67,7 +103,11 @@
         </div>
         <div>
           <label for="task-assignee">担当者</label>
-          <input id="task-assignee" name="assignee" type="text" required>
+          <div id="assignee-combobox" class="assignee-combobox">
+            <input id="task-assignee" name="assignee" type="text" required autocomplete="off" role="combobox"
+              aria-autocomplete="list" aria-expanded="false" aria-controls="assignee-options">
+            <ul id="assignee-options" class="assignee-options" role="listbox" aria-label="所属メンバー候補" hidden></ul>
+          </div>
         </div>
         <div>
           <label for="task-status">状態</label>

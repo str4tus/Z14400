@@ -6,6 +6,8 @@ const form = document.querySelector('#task-form');
 const formError = document.querySelector('#form-error');
 const formTitle = document.querySelector('#task-form-title');
 const submitTask = document.querySelector('#submit-task');
+const assigneeInput = document.querySelector('#task-assignee');
+const assigneeOptions = document.querySelector('#assignee-options');
 const groupError = document.querySelector('#group-error');
 const dissolveGroupButton = document.querySelector('#dissolve-group-button');
 const leaveGroupButton = document.querySelector('#leave-group-button');
@@ -23,6 +25,9 @@ let editingTaskId = null;
 let taskLoadSequence = 0;
 let currentUserRequest = null;
 let memberLoadSequence = 0;
+let groupMembers = [];
+let activeAssigneeOptionIndex = -1;
+let isAssigneeListDismissed = false;
 
 function showCreateZone() {
   listZone.hidden = true;
@@ -77,7 +82,79 @@ function startEdit(task) {
   form.elements.status.value = task.status;
   form.elements.startAt.value = formatDateTimeInput(task.startAt);
   form.elements.endAt.value = formatDateTimeInput(task.endAt);
+  closeAssigneeOptions();
   showCreateZone();
+}
+
+function getFilteredAssigneeMembers() {
+  const keyword = (assigneeInput?.value ?? '').trim().toLowerCase();
+  if (!keyword) return groupMembers;
+  return groupMembers.filter((member) => member.username.toLowerCase().includes(keyword));
+}
+
+function updateActiveAssigneeOption() {
+  if (!assigneeOptions || !assigneeInput) return;
+  const options = assigneeOptions.querySelectorAll('.assignee-option');
+  options.forEach((option, index) => {
+    const isActive = index === activeAssigneeOptionIndex;
+    option.classList.toggle('is-active', isActive);
+    option.setAttribute('aria-selected', isActive ? 'true' : 'false');
+    if (isActive) {
+      assigneeInput.setAttribute('aria-activedescendant', option.id);
+      option.scrollIntoView({ block: 'nearest' });
+    }
+  });
+  if (activeAssigneeOptionIndex < 0) {
+    assigneeInput.removeAttribute('aria-activedescendant');
+  }
+}
+
+function closeAssigneeOptions() {
+  if (!assigneeOptions || !assigneeInput) return;
+  assigneeOptions.hidden = true;
+  assigneeOptions.replaceChildren();
+  activeAssigneeOptionIndex = -1;
+  assigneeInput.setAttribute('aria-expanded', 'false');
+  assigneeInput.removeAttribute('aria-activedescendant');
+}
+
+function selectAssigneeOption(username) {
+  if (!assigneeInput) return;
+  isAssigneeListDismissed = true;
+  assigneeInput.value = username;
+  closeAssigneeOptions();
+}
+
+function renderAssigneeOptions() {
+  if (!assigneeOptions || !assigneeInput) return;
+  const candidates = getFilteredAssigneeMembers();
+  if (candidates.length === 0) {
+    closeAssigneeOptions();
+    return;
+  }
+
+  assigneeOptions.replaceChildren();
+  candidates.forEach((member, index) => {
+    const option = document.createElement('li');
+    option.id = `assignee-option-${index}`;
+    option.className = 'assignee-option';
+    option.setAttribute('role', 'option');
+    option.setAttribute('aria-selected', 'false');
+    option.dataset.username = member.username;
+    option.textContent = member.admin ? `${member.username} (管理者)` : member.username;
+    option.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      selectAssigneeOption(member.username);
+    });
+    assigneeOptions.append(option);
+  });
+
+  if (activeAssigneeOptionIndex >= candidates.length) {
+    activeAssigneeOptionIndex = candidates.length - 1;
+  }
+  assigneeOptions.hidden = false;
+  assigneeInput.setAttribute('aria-expanded', 'true');
+  updateActiveAssigneeOption();
 }
 
 async function csrfToken() {
@@ -272,6 +349,7 @@ document.querySelector('#show-create').addEventListener('click', () => {
   form.reset();
   formTitle.textContent = 'タスク登録';
   submitTask.textContent = '登録';
+  closeAssigneeOptions();
   showCreateZone();
 });
 
@@ -281,8 +359,85 @@ document.querySelector('#cancel-create').addEventListener('click', () => {
   form.reset();
   formTitle.textContent = 'タスク登録';
   submitTask.textContent = '登録';
+  closeAssigneeOptions();
   showListZone();
 });
+
+if (assigneeInput && assigneeOptions) {
+  assigneeOptions.addEventListener('mousedown', (event) => {
+    event.preventDefault();
+  });
+
+  assigneeInput.addEventListener('focus', () => {
+    isAssigneeListDismissed = false;
+    activeAssigneeOptionIndex = -1;
+    renderAssigneeOptions();
+  });
+
+  assigneeInput.addEventListener('click', () => {
+    isAssigneeListDismissed = false;
+    if (assigneeOptions.hidden) {
+      activeAssigneeOptionIndex = -1;
+      renderAssigneeOptions();
+    }
+  });
+
+  assigneeInput.addEventListener('input', () => {
+    isAssigneeListDismissed = false;
+    activeAssigneeOptionIndex = -1;
+    renderAssigneeOptions();
+  });
+
+  assigneeInput.addEventListener('blur', () => {
+    isAssigneeListDismissed = false;
+    closeAssigneeOptions();
+  });
+
+  assigneeInput.addEventListener('keydown', (event) => {
+    const options = assigneeOptions.querySelectorAll('.assignee-option');
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      if (assigneeOptions.hidden) {
+        activeAssigneeOptionIndex = -1;
+        renderAssigneeOptions();
+      }
+      const renderedOptions = assigneeOptions.querySelectorAll('.assignee-option');
+      if (renderedOptions.length > 0) {
+        activeAssigneeOptionIndex = (activeAssigneeOptionIndex + 1) % renderedOptions.length;
+        updateActiveAssigneeOption();
+      }
+      return;
+    }
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (assigneeOptions.hidden) {
+        activeAssigneeOptionIndex = -1;
+        renderAssigneeOptions();
+      }
+      const renderedOptions = assigneeOptions.querySelectorAll('.assignee-option');
+      if (renderedOptions.length > 0) {
+        activeAssigneeOptionIndex = activeAssigneeOptionIndex <= 0
+          ? renderedOptions.length - 1
+          : activeAssigneeOptionIndex - 1;
+        updateActiveAssigneeOption();
+      }
+      return;
+    }
+    if (event.key === 'Enter' && !assigneeOptions.hidden && activeAssigneeOptionIndex >= 0) {
+      const selectedOption = options[activeAssigneeOptionIndex];
+      if (selectedOption?.dataset.username) {
+        event.preventDefault();
+        selectAssigneeOption(selectedOption.dataset.username);
+      }
+      return;
+    }
+    if (event.key === 'Escape' && !assigneeOptions.hidden) {
+      event.preventDefault();
+      isAssigneeListDismissed = true;
+      closeAssigneeOptions();
+    }
+  });
+}
 
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -307,6 +462,7 @@ form.addEventListener('submit', async (event) => {
       throw new Error('登録に失敗しました');
     }
     form.reset();
+    closeAssigneeOptions();
     editingTaskId = null;
     formTitle.textContent = 'タスク登録';
     submitTask.textContent = '登録';
@@ -365,6 +521,11 @@ async function loadMembers() {
   }
   const data = await response.json();
   if (requestSequence !== memberLoadSequence) return;
+
+  groupMembers = Array.isArray(data.members) ? data.members : [];
+  if (assigneeOptions && document.activeElement === assigneeInput && !isAssigneeListDismissed) {
+    renderAssigneeOptions();
+  }
 
   const memberList = document.querySelector('#member-list');
   if (!memberList) return;
