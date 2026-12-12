@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -155,6 +156,63 @@ public class GroupController {
     }
 
     groupMapper.deleteMembership(group.getId(), user.getId());
+  }
+
+  @PutMapping("/{id}/admin")
+  @Transactional
+  public Map<String, Object> transferAdmin(@PathVariable Long id,
+      @RequestBody(required = false) Map<String, Object> body,
+      @AuthenticationPrincipal UserDetails userDetails) {
+    User user = requireUser(userDetails);
+    Group group = groupMapper.findById(id);
+    if (group == null) {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    }
+    if (!group.getAdminUserId().equals(user.getId())) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    }
+
+    Long targetAdminUserId = parseAdminUserId(body);
+    if (targetAdminUserId == null) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "譲渡先のユーザーIDが必要です");
+    }
+    if (targetAdminUserId.equals(group.getAdminUserId())) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "現在の管理者自身には譲渡できません");
+    }
+
+    User targetMember = groupMapper.findMembersByGroupId(group.getId()).stream()
+        .filter(member -> targetAdminUserId.equals(member.getId()))
+        .findFirst()
+        .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST,
+            "譲渡先ユーザーはグループに所属していません"));
+
+    groupMapper.updateAdminUserId(group.getId(), targetMember.getId());
+
+    return Map.of(
+        "groupId", group.getId(),
+        "adminUserId", targetMember.getId(),
+        "adminUsername", targetMember.getUsername());
+  }
+
+  private Long parseAdminUserId(Map<String, Object> body) {
+    if (body == null) {
+      return null;
+    }
+    Object rawAdminUserId = body.get("adminUserId");
+    if (rawAdminUserId == null) {
+      return null;
+    }
+    if (rawAdminUserId instanceof Integer || rawAdminUserId instanceof Long) {
+      return ((Number) rawAdminUserId).longValue();
+    }
+    if (rawAdminUserId instanceof String text && !text.isBlank()) {
+      try {
+        return Long.parseLong(text.trim());
+      } catch (NumberFormatException e) {
+        return null;
+      }
+    }
+    return null;
   }
 
   private User requireUser(UserDetails userDetails) {

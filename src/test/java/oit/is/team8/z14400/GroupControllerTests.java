@@ -3,9 +3,11 @@ package oit.is.team8.z14400;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -278,6 +280,164 @@ class GroupControllerTests {
         .andExpect(status().isOk())
         .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("id=\"leave-group-button\""))))
         .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("グループを脱退"))));
+  }
+
+  @Test
+  @WithMockUser(username = "transfer-old-admin")
+  void 管理者が他の所属メンバーへ管理者権限を譲渡するとDBと権限が交代する() throws Exception {
+    User oldAdmin = createUser("transfer-old-admin");
+    User newAdmin = createUser("transfer-new-admin");
+    Group group = groupMapper.save(new Group("権限譲渡チーム", "TRN001", oldAdmin.getId()));
+    groupMapper.insertMembership(group.getId(), oldAdmin.getId());
+    groupMapper.insertMembership(group.getId(), newAdmin.getId());
+    Task memberTask = createTask(group, "transfer-new-admin", "新管理者作成タスク");
+    Task oldAdminTask = createTask(group, "transfer-old-admin", "旧管理者作成タスク");
+
+    mockMvc.perform(put("/api/groups/" + group.getId() + "/admin")
+        .with(csrf())
+        .contentType(MediaType.APPLICATION_JSON)
+        .content("{\"adminUserId\":" + newAdmin.getId() + "}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.groupId", is(group.getId().intValue())))
+        .andExpect(jsonPath("$.adminUserId", is(newAdmin.getId().intValue())))
+        .andExpect(jsonPath("$.adminUsername", is("transfer-new-admin")));
+
+    Group updated = groupMapper.findById(group.getId());
+    org.assertj.core.api.Assertions.assertThat(updated.getAdminUserId()).isEqualTo(newAdmin.getId());
+
+    // 旧管理者は一般メンバーとなり、他メンバー作成タスクの削除権や解散・再譲渡権を失う
+    mockMvc.perform(get("/api/groups/" + group.getId() + "/members"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.adminUserId", is(newAdmin.getId().intValue())))
+        .andExpect(jsonPath("$.canDissolve", is(false)))
+        .andExpect(jsonPath("$.members[0].admin", is(false)))
+        .andExpect(jsonPath("$.members[1].admin", is(true)));
+
+    mockMvc.perform(get("/api/tasks").param("groupId", group.getId().toString()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[?(@.id == " + memberTask.getId() + ")].canDelete").value(org.hamcrest.Matchers.contains(false)))
+        .andExpect(jsonPath("$[?(@.id == " + oldAdminTask.getId() + ")].canDelete").value(org.hamcrest.Matchers.contains(true)));
+
+    mockMvc.perform(delete("/api/groups/" + group.getId()).with(csrf()))
+        .andExpect(status().isForbidden());
+
+    // 新管理者は全タスクの削除と権限再譲渡・グループ解散を実行できる
+    mockMvc.perform(get("/api/groups/" + group.getId() + "/members")
+        .with(user("transfer-new-admin")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.canDissolve", is(true)))
+        .andExpect(jsonPath("$.adminUserId", is(newAdmin.getId().intValue())));
+
+    mockMvc.perform(get("/api/tasks")
+        .param("groupId", group.getId().toString())
+        .with(user("transfer-new-admin")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[?(@.id == " + oldAdminTask.getId() + ")].canDelete").value(org.hamcrest.Matchers.contains(true)));
+
+    mockMvc.perform(delete("/api/tasks/" + oldAdminTask.getId())
+        .with(csrf())
+        .with(user("transfer-new-admin")))
+        .andExpect(status().isNoContent());
+
+    mockMvc.perform(delete("/api/groups/" + group.getId())
+        .with(csrf())
+        .with(user("transfer-new-admin")))
+        .andExpect(status().isNoContent());
+  }
+
+  @Test
+  @WithMockUser(username = "transfer-leave-old-admin")
+  void 権限譲渡後の旧管理者はグループを脱退できる() throws Exception {
+    User oldAdmin = createUser("transfer-leave-old-admin");
+    User newAdmin = createUser("transfer-leave-new-admin");
+    Group group = groupMapper.save(new Group("譲渡後脱退チーム", "TRN002", oldAdmin.getId()));
+    groupMapper.insertMembership(group.getId(), oldAdmin.getId());
+    groupMapper.insertMembership(group.getId(), newAdmin.getId());
+
+    mockMvc.perform(put("/api/groups/" + group.getId() + "/admin")
+        .with(csrf())
+        .contentType(MediaType.APPLICATION_JSON)
+        .content("{\"adminUserId\":" + newAdmin.getId() + "}"))
+        .andExpect(status().isOk());
+
+    mockMvc.perform(delete("/api/groups/" + group.getId() + "/members/me").with(csrf()))
+        .andExpect(status().isNoContent());
+
+    org.assertj.core.api.Assertions.assertThat(groupMapper.isMember(group.getId(), oldAdmin.getId())).isFalse();
+    org.assertj.core.api.Assertions.assertThat(groupMapper.findById(group.getId()).getAdminUserId()).isEqualTo(newAdmin.getId());
+  }
+
+  @Test
+  @WithMockUser(username = "transfer-denied-member")
+  void 一般メンバーは管理者権限の譲渡APIを呼び出せず403になる() throws Exception {
+    User admin = createUser("transfer-denied-admin");
+    User member = createUser("transfer-denied-member");
+    Group group = groupMapper.save(new Group("譲渡拒否チーム", "TRN003", admin.getId()));
+    groupMapper.insertMembership(group.getId(), admin.getId());
+    groupMapper.insertMembership(group.getId(), member.getId());
+
+    mockMvc.perform(put("/api/groups/" + group.getId() + "/admin")
+        .with(csrf())
+        .contentType(MediaType.APPLICATION_JSON)
+        .content("{\"adminUserId\":" + member.getId() + "}"))
+        .andExpect(status().isForbidden());
+
+    org.assertj.core.api.Assertions.assertThat(groupMapper.findById(group.getId()).getAdminUserId())
+        .isEqualTo(admin.getId());
+  }
+
+  @Test
+  @WithMockUser(username = "transfer-invalid-admin")
+  void 未所属ユーザーや管理者自身や未指定への権限譲渡は400になり存在しないグループは404になる() throws Exception {
+    User admin = createUser("transfer-invalid-admin");
+    User outsider = createUser("transfer-invalid-outsider");
+    Group group = groupMapper.save(new Group("不正譲渡チーム", "TRN004", admin.getId()));
+    groupMapper.insertMembership(group.getId(), admin.getId());
+
+    mockMvc.perform(put("/api/groups/" + group.getId() + "/admin")
+        .with(csrf())
+        .contentType(MediaType.APPLICATION_JSON)
+        .content("{\"adminUserId\":" + outsider.getId() + "}"))
+        .andExpect(status().isBadRequest());
+
+    mockMvc.perform(put("/api/groups/" + group.getId() + "/admin")
+        .with(csrf())
+        .contentType(MediaType.APPLICATION_JSON)
+        .content("{\"adminUserId\":" + admin.getId() + "}"))
+        .andExpect(status().isBadRequest());
+
+    mockMvc.perform(put("/api/groups/" + group.getId() + "/admin")
+        .with(csrf())
+        .contentType(MediaType.APPLICATION_JSON)
+        .content("{}"))
+        .andExpect(status().isBadRequest());
+
+    mockMvc.perform(put("/api/groups/999999/admin")
+        .with(csrf())
+        .contentType(MediaType.APPLICATION_JSON)
+        .content("{\"adminUserId\":" + outsider.getId() + "}"))
+        .andExpect(status().isNotFound());
+  }
+
+  @Test
+  @WithMockUser(username = "transfer-ui-admin")
+  void 管理者と一般メンバーのグループ画面で権限譲渡UIの表示状態が切り替わる() throws Exception {
+    User admin = createUser("transfer-ui-admin");
+    User member = createUser("transfer-ui-member");
+    Group group = groupMapper.save(new Group("譲渡UIチーム", "TRN005", admin.getId()));
+    groupMapper.insertMembership(group.getId(), admin.getId());
+    groupMapper.insertMembership(group.getId(), member.getId());
+
+    mockMvc.perform(get("/groups/" + group.getId()))
+        .andExpect(status().isOk())
+        .andExpect(content().string(org.hamcrest.Matchers.containsString("id=\"transfer-admin-select\"")))
+        .andExpect(content().string(org.hamcrest.Matchers.containsString("id=\"transfer-admin-button\"")))
+        .andExpect(content().string(org.hamcrest.Matchers.containsString("管理者権限を譲渡")));
+
+    mockMvc.perform(get("/groups/" + group.getId()).with(user("transfer-ui-member")))
+        .andExpect(status().isOk())
+        .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("id=\"transfer-admin-select\""))))
+        .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("管理者権限を譲渡"))));
   }
 
   private User createUser(String username) {
