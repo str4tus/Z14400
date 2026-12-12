@@ -8,6 +8,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 import org.springframework.dao.DuplicateKeyException;
 
 @Mapper
@@ -137,6 +138,13 @@ public interface GroupMapper {
 
   @Delete("DELETE FROM task_groups WHERE id = #{id}")
   int deleteById(@Param("id") Long id);
+
+  @Update("""
+      UPDATE task_groups
+      SET admin_user_id = #{adminUserId}
+      WHERE id = #{groupId}
+      """)
+  int updateAdminUserId(@Param("groupId") Long groupId, @Param("adminUserId") Long adminUserId);
 
   default void deleteGroup(Long groupId) {
     deleteMembershipsByGroupId(groupId);

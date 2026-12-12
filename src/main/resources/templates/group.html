@@ -52,8 +52,17 @@
         <button id="copy-join-id-button" type="button">コピー</button>
       </p>
       <p id="copy-join-id-status" role="status" aria-live="polite"></p>
-      <button th:if="${canDissolve}" id="dissolve-group-button" type="button">グループを解散</button>
-      <button th:if="${!canDissolve}" id="leave-group-button" type="button">グループを脱退</button>
+      <div id="group-role-actions">
+        <div th:if="${canDissolve}" id="transfer-admin-controls">
+          <label for="transfer-admin-select">権限譲渡先</label>
+          <select id="transfer-admin-select" disabled>
+            <option value="">譲渡可能なメンバーがいません</option>
+          </select>
+          <button id="transfer-admin-button" type="button" disabled>管理者権限を譲渡</button>
+        </div>
+        <button th:if="${canDissolve}" id="dissolve-group-button" type="button">グループを解散</button>
+        <button th:if="${!canDissolve}" id="leave-group-button" type="button">グループを脱退</button>
+      </div>
       <p id="group-error" role="alert" aria-live="polite"></p>
     </header>
 

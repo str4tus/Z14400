@@ -9,8 +9,7 @@ const submitTask = document.querySelector('#submit-task');
 const assigneeInput = document.querySelector('#task-assignee');
 const assigneeOptions = document.querySelector('#assignee-options');
 const groupError = document.querySelector('#group-error');
-const dissolveGroupButton = document.querySelector('#dissolve-group-button');
-const leaveGroupButton = document.querySelector('#leave-group-button');
+const groupRoleActions = document.querySelector('#group-role-actions');
 const groupJoinId = document.querySelector('#group-join-id');
 const copyJoinIdButton = document.querySelector('#copy-join-id-button');
 const copyJoinIdStatus = document.querySelector('#copy-join-id-status');
@@ -28,6 +27,7 @@ let memberLoadSequence = 0;
 let groupMembers = [];
 let activeAssigneeOptionIndex = -1;
 let isAssigneeListDismissed = false;
+let currentCanDissolve = null;
 
 function showCreateZone() {
   listZone.hidden = true;
@@ -343,6 +343,185 @@ async function leaveGroup() {
   }
 }
 
+async function transferAdmin() {
+  if (!Number.isFinite(currentGroupId)) return;
+  const select = document.querySelector('#transfer-admin-select');
+  if (!select || select.disabled || !select.value) return;
+
+  const targetUserId = Number(select.value);
+  const selectedOption = select.options[select.selectedIndex];
+  const targetUsername = selectedOption?.textContent?.trim() ?? '';
+  if (!Number.isFinite(targetUserId) || !targetUsername) return;
+  if (!window.confirm(`「${targetUsername}」に管理者権限を譲渡しますか？`)) return;
+
+  groupError.textContent = '';
+  try {
+    const response = await fetch(`/api/groups/${currentGroupId}/admin`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-TOKEN': await groupCsrfToken()
+      },
+      body: JSON.stringify({ adminUserId: targetUserId })
+    });
+    if (!response.ok) {
+      if (redirectForGroupAccessError(response)) return;
+      throw new Error(response.status === 400
+        ? '有効な譲渡先メンバーを選択してください'
+        : '管理者権限を譲渡できませんでした');
+    }
+    const roleChanged = await loadMembers();
+    if (!roleChanged) {
+      await loadTasks();
+    }
+  } catch (error) {
+    groupError.textContent = error.message;
+  }
+}
+
+function bindRoleActionHandlers() {
+  const dissolveButton = document.querySelector('#dissolve-group-button');
+  if (dissolveButton && dissolveButton.dataset.bound !== 'true') {
+    dissolveButton.dataset.bound = 'true';
+    dissolveButton.addEventListener('click', dissolveGroup);
+  }
+
+  const leaveButton = document.querySelector('#leave-group-button');
+  if (leaveButton && leaveButton.dataset.bound !== 'true') {
+    leaveButton.dataset.bound = 'true';
+    leaveButton.addEventListener('click', leaveGroup);
+  }
+
+  const transferSelect = document.querySelector('#transfer-admin-select');
+  const transferButton = document.querySelector('#transfer-admin-button');
+  if (transferSelect && transferSelect.dataset.bound !== 'true') {
+    transferSelect.dataset.bound = 'true';
+    transferSelect.addEventListener('change', () => {
+      const currentButton = document.querySelector('#transfer-admin-button');
+      if (currentButton) {
+        currentButton.disabled = transferSelect.disabled || !transferSelect.value;
+      }
+    });
+  }
+  if (transferButton && transferButton.dataset.bound !== 'true') {
+    transferButton.dataset.bound = 'true';
+    transferButton.addEventListener('click', transferAdmin);
+  }
+}
+
+function ensureAdminControls() {
+  if (!groupRoleActions) return;
+  document.querySelector('#leave-group-button')?.remove();
+
+  let dissolveButton = document.querySelector('#dissolve-group-button');
+  let controls = document.querySelector('#transfer-admin-controls');
+
+  if (!controls) {
+    controls = document.createElement('div');
+    controls.id = 'transfer-admin-controls';
+
+    const label = document.createElement('label');
+    label.htmlFor = 'transfer-admin-select';
+    label.textContent = '権限譲渡先';
+
+    const select = document.createElement('select');
+    select.id = 'transfer-admin-select';
+
+    const button = document.createElement('button');
+    button.id = 'transfer-admin-button';
+    button.type = 'button';
+    button.textContent = '管理者権限を譲渡';
+
+    controls.append(label, ' ', select, ' ', button);
+    if (dissolveButton) {
+      groupRoleActions.insertBefore(controls, dissolveButton);
+    } else {
+      groupRoleActions.append(controls);
+    }
+  }
+
+  if (!dissolveButton) {
+    dissolveButton = document.createElement('button');
+    dissolveButton.id = 'dissolve-group-button';
+    dissolveButton.type = 'button';
+    dissolveButton.textContent = 'グループを解散';
+    groupRoleActions.append(dissolveButton);
+  }
+
+  bindRoleActionHandlers();
+}
+
+function ensureLeaveButton() {
+  if (!groupRoleActions) return;
+  document.querySelector('#transfer-admin-controls')?.remove();
+  document.querySelector('#dissolve-group-button')?.remove();
+
+  if (!document.querySelector('#leave-group-button')) {
+    const leaveButton = document.createElement('button');
+    leaveButton.id = 'leave-group-button';
+    leaveButton.type = 'button';
+    leaveButton.textContent = 'グループを脱退';
+    groupRoleActions.append(leaveButton);
+  }
+
+  bindRoleActionHandlers();
+}
+
+function syncTransferAdminControls(members, currentUserId) {
+  const select = document.querySelector('#transfer-admin-select');
+  const transferButton = document.querySelector('#transfer-admin-button');
+  if (!select || !transferButton) return;
+
+  const candidates = members.filter((member) => member.id !== currentUserId);
+  if (candidates.length === 0) {
+    const hasEmptyPlaceholder = select.options.length === 1 && select.options[0].value === '';
+    if (!hasEmptyPlaceholder) {
+      const placeholder = new Option('譲渡可能なメンバーがいません', '');
+      select.replaceChildren(placeholder);
+    }
+    select.disabled = true;
+    transferButton.disabled = true;
+    return;
+  }
+
+  const nextOptions = candidates.map((member) => ({
+    value: String(member.id),
+    label: member.username
+  }));
+  const currentOptions = Array.from(select.options).map((option) => ({
+    value: option.value,
+    label: option.textContent
+  }));
+  const hasSameOptions = currentOptions.length === nextOptions.length
+    && currentOptions.every((option, index) => (
+      option.value === nextOptions[index].value && option.label === nextOptions[index].label
+    ));
+
+  if (!hasSameOptions) {
+    const previousValue = select.value;
+    select.replaceChildren(
+      ...nextOptions.map((option) => new Option(option.label, option.value))
+    );
+    if (nextOptions.some((option) => option.value === previousValue)) {
+      select.value = previousValue;
+    }
+  }
+
+  select.disabled = false;
+  transferButton.disabled = !select.value;
+}
+
+function syncRoleActions(data) {
+  const isAdmin = Boolean(data.canDissolve);
+  const members = Array.isArray(data.members) ? data.members : [];
+  if (isAdmin) {
+    ensureAdminControls();
+    syncTransferAdminControls(members, data.currentUserId);
+  } else {
+    ensureLeaveButton();
+  }
+}
+
 document.querySelector('#show-create').addEventListener('click', () => {
   editingTaskId = null;
   formError.textContent = '';
@@ -473,13 +652,7 @@ form.addEventListener('submit', async (event) => {
   }
 });
 
-if (dissolveGroupButton) {
-  dissolveGroupButton.addEventListener('click', dissolveGroup);
-}
-
-if (leaveGroupButton) {
-  leaveGroupButton.addEventListener('click', leaveGroup);
-}
+bindRoleActionHandlers();
 
 if (copyJoinIdButton) {
   copyJoinIdButton.addEventListener('click', copyGroupJoinId);
@@ -511,30 +684,41 @@ setInterval(() => {
 }, 3000);
 
 async function loadMembers() {
-  if (!Number.isFinite(currentGroupId)) return;
+  if (!Number.isFinite(currentGroupId)) return false;
   const requestSequence = ++memberLoadSequence;
   const response = await fetch(`/api/groups/${currentGroupId}/members`, { cache: 'no-store' });
-  if (requestSequence !== memberLoadSequence) return;
+  if (requestSequence !== memberLoadSequence) return false;
   if (!response.ok) {
-    if (redirectForGroupAccessError(response)) return;
+    if (redirectForGroupAccessError(response)) return false;
     throw new Error('所属メンバー一覧を取得できませんでした');
   }
   const data = await response.json();
-  if (requestSequence !== memberLoadSequence) return;
+  if (requestSequence !== memberLoadSequence) return false;
 
   groupMembers = Array.isArray(data.members) ? data.members : [];
   if (assigneeOptions && document.activeElement === assigneeInput && !isAssigneeListDismissed) {
     renderAssigneeOptions();
   }
 
+  const nextCanDissolve = Boolean(data.canDissolve);
+  const roleChanged = currentCanDissolve !== null && currentCanDissolve !== nextCanDissolve;
+  currentCanDissolve = nextCanDissolve;
+  syncRoleActions(data);
+
   const memberList = document.querySelector('#member-list');
-  if (!memberList) return;
-  memberList.replaceChildren();
-  data.members.forEach((member) => {
-    const item = document.createElement('li');
-    item.textContent = member.admin ? `${member.username} (管理者)` : member.username;
-    memberList.append(item);
-  });
+  if (memberList) {
+    memberList.replaceChildren();
+    groupMembers.forEach((member) => {
+      const item = document.createElement('li');
+      item.textContent = member.admin ? `${member.username} (管理者)` : member.username;
+      memberList.append(item);
+    });
+  }
+
+  if (roleChanged) {
+    await loadTasks();
+  }
+  return roleChanged;
 }
 
 loadMembers().catch((error) => {
