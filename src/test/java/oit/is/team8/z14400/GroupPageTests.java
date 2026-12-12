@@ -3,10 +3,13 @@ package oit.is.team8.z14400;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
@@ -20,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -163,6 +167,78 @@ class GroupPageTests {
     mockMvc.perform(get("/groups/" + group.getId()))
         .andExpect(status().is3xxRedirection())
         .andExpect(redirectedUrl("/"));
+  }
+
+  @Test
+  @WithMockUser(username = "combobox-ui-member")
+  void グループ画面に担当者カスタムコンボボックス用のUI要素が含まれる() throws Exception {
+    User admin = createUser("combobox-ui-admin");
+    User member = createUser("combobox-ui-member");
+    Group group = createGroup("コンボボックスUIチーム", "CMB001", admin, member);
+
+    mockMvc.perform(get("/groups/" + group.getId()))
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString("id=\"assignee-combobox\"")))
+        .andExpect(content().string(containsString("id=\"task-assignee\"")))
+        .andExpect(content().string(containsString("role=\"combobox\"")))
+        .andExpect(content().string(containsString("aria-controls=\"assignee-options\"")))
+        .andExpect(content().string(containsString("id=\"assignee-options\"")))
+        .andExpect(content().string(containsString("role=\"listbox\"")));
+  }
+
+  @Test
+  @WithMockUser(username = "combobox-free-input-member")
+  void 未参加メンバー名を手入力してタスクを登録および更新するとタスク一覧に反映される() throws Exception {
+    User admin = createUser("combobox-free-input-admin");
+    User member = createUser("combobox-free-input-member");
+    Group group = createGroup("自由入力チーム", "CMB002", admin, member);
+
+    mockMvc.perform(post("/api/tasks")
+        .with(csrf())
+        .contentType(MediaType.APPLICATION_JSON)
+        .content("""
+            {
+              "groupId": %d,
+              "content": "未参加メンバー担当タスク",
+              "assignee": "参加予定の田中",
+              "status": "未着手",
+              "startAt": null,
+              "endAt": null
+            }
+            """.formatted(group.getId())))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.assignee", is("参加予定の田中")));
+
+    mockMvc.perform(get("/api/tasks").param("groupId", group.getId().toString()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$", hasSize(1)))
+        .andExpect(jsonPath("$[0].content", is("未参加メンバー担当タスク")))
+        .andExpect(jsonPath("$[0].assignee", is("参加予定の田中")));
+
+    Task createdTask = taskMapper.findAllByGroupId(group.getId()).get(0);
+
+    mockMvc.perform(put("/api/tasks/" + createdTask.getId())
+        .with(csrf())
+        .contentType(MediaType.APPLICATION_JSON)
+        .content("""
+            {
+              "groupId": %d,
+              "content": "未参加メンバー担当タスク",
+              "assignee": "参加予定の佐藤",
+              "status": "進行中",
+              "startAt": null,
+              "endAt": null
+            }
+            """.formatted(group.getId())))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.assignee", is("参加予定の佐藤")))
+        .andExpect(jsonPath("$.status", is("進行中")));
+
+    mockMvc.perform(get("/api/tasks").param("groupId", group.getId().toString()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$", hasSize(1)))
+        .andExpect(jsonPath("$[0].assignee", is("参加予定の佐藤")))
+        .andExpect(jsonPath("$[0].status", is("進行中")));
   }
 
   private User createUser(String username) {
