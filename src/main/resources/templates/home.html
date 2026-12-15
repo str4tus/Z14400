@@ -11,6 +11,7 @@
   <main>
     <header>
       <h1>ホーム</h1>
+      <p th:text="|ようこそ、${username}さん|">ようこそ、ユーザーさん</p>
       <form th:action="@{/logout}" method="post">
         <button type="submit">ログアウト</button>
       </form>
