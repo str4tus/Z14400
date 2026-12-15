@@ -6,8 +6,11 @@ const statusFilter = document.querySelector('#home-status-filter');
 const assigneeFilter = document.querySelector('#home-assignee-filter');
 const deadlineFilter = document.querySelector('#home-deadline-filter');
 const sortFilter = document.querySelector('#home-sort');
+const TASK_POLL_INTERVAL_MS = 3000;
+const DEADLINE_WARNING_WINDOW_MS = 24 * 60 * 60 * 1000;
 let expandedGroupIds = new Set();
 let loadSequence = 0;
+let homePollTimer = null;
 
 async function getGroupCsrfToken() {
   const response = await fetch('/api/groups/csrf');
@@ -126,6 +129,9 @@ function updateAssigneeOptions(groupedTasks, username) {
 
 function createTaskItem(task) {
   const item = document.createElement('li');
+  const deadlineState = getTaskDeadlineState(task);
+  if (deadlineState === 'overdue') item.classList.add('task-overdue');
+
   const details = document.createElement('div');
   const fields = [
     ['内容', task.content],
@@ -140,13 +146,60 @@ function createTaskItem(task) {
     const field = document.createElement('span');
     const fieldLabel = document.createElement('strong');
     fieldLabel.textContent = `${label}: `;
-    field.append(fieldLabel, document.createTextNode(value ?? ''));
+    const fieldValue = document.createElement('span');
+    fieldValue.textContent = value ?? '';
+    if (label === '内容' && deadlineState === 'near-deadline') {
+      fieldValue.classList.add('task-name-near-deadline');
+    }
+    field.append(fieldLabel, fieldValue);
     details.append(field);
   });
 
   item.append(details);
   return item;
 }
+
+function getTaskDeadlineState(task, now = Date.now()) {
+  if (!task.endAt) return '';
+  const endAt = new Date(task.endAt).getTime();
+  if (!Number.isFinite(endAt)) return '';
+  if (now > endAt) return 'overdue';
+  if (endAt - now < DEADLINE_WARNING_WINDOW_MS) return 'near-deadline';
+  return '';
+}
+
+function refreshGroups() {
+  loadGroups().catch((error) => {
+    groupError.textContent = error.message;
+  });
+}
+
+function pollHomeTasks() {
+  if (document.visibilityState !== 'visible') return;
+  refreshGroups();
+}
+
+function startHomePolling() {
+  if (homePollTimer !== null || document.visibilityState !== 'visible') return;
+  homePollTimer = window.setInterval(pollHomeTasks, TASK_POLL_INTERVAL_MS);
+}
+
+function stopHomePolling() {
+  if (homePollTimer === null) return;
+  window.clearInterval(homePollTimer);
+  homePollTimer = null;
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    refreshGroups();
+    startHomePolling();
+  } else {
+    stopHomePolling();
+  }
+});
+
+window.addEventListener('pagehide', stopHomePolling);
 
 createGroupForm.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -203,6 +256,7 @@ joinGroupForm.addEventListener('submit', async (event) => {
   });
 });
 
-loadGroups().catch((error) => {
-  groupError.textContent = error.message;
-});
+if (document.visibilityState === 'visible') {
+  refreshGroups();
+  startHomePolling();
+}
