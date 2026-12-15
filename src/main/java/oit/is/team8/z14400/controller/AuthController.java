@@ -46,7 +46,8 @@ public class AuthController {
   }
 
   @GetMapping("/home")
-  public String homePage() {
+  public String homePage(Authentication authentication, ModelMap model) {
+    model.addAttribute("username", authentication.getName());
     return "home";
   }
 
