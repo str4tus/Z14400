@@ -72,7 +72,7 @@ class GroupPageTests {
         .andExpect(content().string(containsString("id=\"task-form\"")))
         .andExpect(content().string(containsString("id=\"dissolve-group-button\"")))
         .andExpect(content().string(containsString("グループを解散")))
-        .andExpect(content().string(containsString("/task-list.js")));
+        .andExpect(content().string(containsString("type=\"module\" src=\"/task-list.js\"")));
   }
 
   @Test
