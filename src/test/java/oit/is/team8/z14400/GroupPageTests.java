@@ -76,6 +76,18 @@ class GroupPageTests {
   }
 
   @Test
+  @WithMockUser(username = "group-modules-user")
+  void グループ操作とメンバー同期のJavaScriptモジュールを配信する() throws Exception {
+    mockMvc.perform(get("/group-actions.js"))
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString("createGroupActions")));
+
+    mockMvc.perform(get("/member-sync.js"))
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString("startMemberSync")));
+  }
+
+  @Test
   @WithMockUser(username = "group-page-member")
   void 一般メンバーがグループ画面を開くと解散ボタンは表示されない() throws Exception {
     User admin = createUser("group-page-owner");
