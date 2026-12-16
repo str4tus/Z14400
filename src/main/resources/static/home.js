@@ -41,8 +41,17 @@ async function loadGroups() {
   const groupedTasks = await tasksResponse.json();
   if (sequence !== loadSequence) return;
   updateAssigneeOptions(allGroupedTasks, currentUser.username);
+  const deadlineCheckTime = Date.now();
   const tasksByGroupId = new Map(
     groupedTasks.map((entry) => [String(entry.groupId), entry.tasks])
+  );
+  const deadlineStatesByGroupId = new Map(
+    allGroupedTasks.map((entry) => [
+      String(entry.groupId),
+      new Set(entry.tasks
+        .map((task) => getTaskDeadlineState(task, deadlineCheckTime))
+        .filter(Boolean))
+    ])
   );
   groupList.replaceChildren();
   if (groups.length === 0) {
@@ -73,7 +82,18 @@ async function loadGroups() {
     toggle.setAttribute('aria-expanded', String(isExpanded));
     toggle.textContent = isExpanded ? 'タスクを隠す' : 'タスクを表示';
     taskPanel.hidden = !isExpanded;
-    const tasks = tasksByGroupId.get(String(group.id)) || [];
+    const deadlineStates = deadlineStatesByGroupId.get(String(group.id)) || new Set();
+    const deadlineLabels = [];
+    if (deadlineStates.has('near-deadline')) {
+      deadlineLabels.push(createDeadlineLabel('期限間近', 'group-deadline-near'));
+    }
+    if (deadlineStates.has('overdue')) {
+      deadlineLabels.push(createDeadlineLabel('期限切れ', 'group-deadline-overdue'));
+    }
+
+    const tasks = [...(tasksByGroupId.get(String(group.id)) || [])]
+      .sort((first, second) =>
+        getTaskPriority(first, deadlineCheckTime) - getTaskPriority(second, deadlineCheckTime));
     if (tasks.length === 0) {
       const emptyMessage = document.createElement('p');
       emptyMessage.textContent = 'タスクはありません';
@@ -96,7 +116,7 @@ async function loadGroups() {
       }
     });
 
-    item.append(link, toggle, taskPanel);
+    item.append(link, toggle, ...deadlineLabels, taskPanel);
     groupList.append(item);
   });
 }
@@ -159,6 +179,13 @@ function createTaskItem(task) {
   return item;
 }
 
+function createDeadlineLabel(text, className) {
+  const label = document.createElement('span');
+  label.classList.add('group-deadline-label', className);
+  label.textContent = text;
+  return label;
+}
+
 function getTaskDeadlineState(task, now = Date.now()) {
   if (!task.endAt) return '';
   const endAt = new Date(task.endAt).getTime();
@@ -166,6 +193,17 @@ function getTaskDeadlineState(task, now = Date.now()) {
   if (now > endAt) return 'overdue';
   if (endAt - now < DEADLINE_WARNING_WINDOW_MS) return 'near-deadline';
   return '';
+}
+
+function getTaskPriority(task, now) {
+  switch (getTaskDeadlineState(task, now)) {
+    case 'near-deadline':
+      return 0;
+    case 'overdue':
+      return 1;
+    default:
+      return 2;
+  }
 }
 
 function refreshGroups() {
