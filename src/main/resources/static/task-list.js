@@ -1,210 +1,26 @@
-import { csrfToken, getCurrentUsername, redirectForGroupAccessError } from './task-api.js';
 import { initializeGroupCopy } from './group-copy.js';
-import { createAssigneeCombobox } from './assignee-combobox.js';
 import { createGroupActions } from './group-actions.js';
 import { startMemberSync } from './member-sync.js';
+import { initializeTaskForm } from './task-form.js';
+import { createTaskListView } from './task-list-view.js';
 
 const groupPage = document.querySelector('#group-page');
-const listZone = document.querySelector('#task-list-zone');
-const createZone = document.querySelector('#task-create-zone');
-const taskList = document.querySelector('#task-list');
-const form = document.querySelector('#task-form');
-const formError = document.querySelector('#form-error');
-const formTitle = document.querySelector('#task-form-title');
-const submitTask = document.querySelector('#submit-task');
-const assigneeInput = document.querySelector('#task-assignee');
-const assigneeOptions = document.querySelector('#assignee-options');
 const groupError = document.querySelector('#group-error');
-const statusFilter = document.querySelector('#filter-status');
-const assigneeFilter = document.querySelector('#filter-assignee');
-const deadlineFilter = document.querySelector('#filter-deadline');
-const taskSort = document.querySelector('#sort-tasks');
 
 const currentGroupId = Number(groupPage?.dataset.groupId);
 const currentGroupName = groupPage?.dataset.groupName ?? '';
-const assigneeCombobox = createAssigneeCombobox(assigneeInput, assigneeOptions);
-let editingTaskId = null;
-let taskLoadSequence = 0;
-
-function showCreateZone() {
-  listZone.hidden = true;
-  createZone.hidden = false;
-}
-
-function showListZone() {
-  createZone.hidden = true;
-  listZone.hidden = false;
-}
-
-function formatDateTimeInput(value) {
-  if (!value) return '';
-  return value.length >= 16 ? value.slice(0, 16) : value;
-}
-
-function formatTaskDateTime(task) {
-  if (task.startAt === null && task.endAt === null) return '期限なし';
-  const startAt = task.startAt ?? '期限なし';
-  const endAt = task.endAt ?? '期限なし';
-  return `${startAt} - ${endAt}`;
-}
-
-function renderTasks(tasks) {
-  taskList.replaceChildren();
-  tasks.forEach((task) => {
-    const item = document.createElement('li');
-    item.textContent = `${task.content} / 担当者: ${task.assignee} / 状態: ${task.status} / ${formatTaskDateTime(task)}`;
-    const editButton = document.createElement('button');
-    editButton.type = 'button';
-    editButton.textContent = '編集';
-    editButton.addEventListener('click', () => startEdit(task));
-    item.append(' ', editButton);
-    if (task.canDelete) {
-      const deleteButton = document.createElement('button');
-      deleteButton.type = 'button';
-      deleteButton.textContent = '削除';
-      deleteButton.addEventListener('click', () => deleteTask(task.id));
-      item.append(' ', deleteButton);
-    }
-    taskList.append(item);
-  });
-}
-
-function startEdit(task) {
-  editingTaskId = task.id;
-  formError.textContent = '';
-  formTitle.textContent = 'タスク編集';
-  submitTask.textContent = '更新';
-  form.elements.content.value = task.content;
-  form.elements.assignee.value = task.assignee;
-  form.elements.status.value = task.status;
-  form.elements.startAt.value = formatDateTimeInput(task.startAt);
-  form.elements.endAt.value = formatDateTimeInput(task.endAt);
-  assigneeCombobox.close();
-  showCreateZone();
-}
-
-async function deleteTask(id) {
-  formError.textContent = '';
-  try {
-    const response = await fetch(`/api/tasks/${id}`, {
-      method: 'DELETE',
-      headers: { 'X-CSRF-TOKEN': await csrfToken() }
-    });
-    if (!response.ok) throw new Error(response.status === 403 ? '作成者または管理者だけが削除できます' : '削除に失敗しました');
-    await loadTasks();
-  } catch (error) {
-    formError.textContent = error.message;
-  }
-}
-
-function updateAssigneeOptions(tasks, username) {
-  const selectedAssignee = assigneeFilter.value;
-  const assignees = new Set([username, ...tasks.map((task) => task.assignee)].filter(Boolean));
-  if (selectedAssignee) assignees.add(selectedAssignee);
-
-  const allOption = document.createElement('option');
-  allOption.value = '';
-  allOption.textContent = 'すべて';
-  assigneeFilter.replaceChildren(allOption);
-  assignees.forEach((assignee) => {
-    const option = document.createElement('option');
-    option.value = assignee;
-    option.textContent = assignee;
-    assigneeFilter.append(option);
-  });
-  assigneeFilter.value = selectedAssignee;
-}
-
-async function loadTasks() {
-  if (!Number.isFinite(currentGroupId)) {
-    renderTasks([]);
-    return;
-  }
-  const requestSequence = ++taskLoadSequence;
-  const response = await fetch(`/api/tasks?groupId=${currentGroupId}`, { cache: 'no-store' });
-  if (requestSequence !== taskLoadSequence) return;
-  if (!response.ok) {
-    if (redirectForGroupAccessError(response)) return;
-    throw new Error('一覧を取得できませんでした');
-  }
-  const allTasks = await response.json();
-  const username = await getCurrentUsername();
-  if (requestSequence !== taskLoadSequence) return;
-  updateAssigneeOptions(allTasks, username);
-
-  const params = new URLSearchParams({ groupId: String(currentGroupId) });
-  if (statusFilter.value) params.set('status', statusFilter.value);
-  if (assigneeFilter.value) params.set('assignee', assigneeFilter.value);
-  if (deadlineFilter.value) params.set('deadlineFilter', deadlineFilter.value);
-  if (taskSort.value !== 'order') params.set('sort', taskSort.value);
-
-  let tasks = allTasks;
-  if (params.size > 1) {
-    const filteredResponse = await fetch(`/api/tasks?${params}`, { cache: 'no-store' });
-    if (requestSequence !== taskLoadSequence) return;
-    if (!filteredResponse.ok) {
-      if (redirectForGroupAccessError(filteredResponse)) return;
-      throw new Error('一覧を取得できませんでした');
-    }
-    tasks = await filteredResponse.json();
-  }
-  if (requestSequence === taskLoadSequence) {
-    renderTasks(tasks);
-  }
-}
-
-document.querySelector('#show-create').addEventListener('click', () => {
-  editingTaskId = null;
-  formError.textContent = '';
-  form.reset();
-  formTitle.textContent = 'タスク登録';
-  submitTask.textContent = '登録';
-  assigneeCombobox.close();
-  showCreateZone();
+let formActions = {
+  startEdit: () => { },
+  deleteTask: () => { }
+};
+const taskListView = createTaskListView({
+  groupId: currentGroupId,
+  onEdit: (task) => formActions.startEdit(task),
+  onDelete: (taskId) => formActions.deleteTask(taskId)
 });
-
-document.querySelector('#cancel-create').addEventListener('click', () => {
-  editingTaskId = null;
-  formError.textContent = '';
-  form.reset();
-  formTitle.textContent = 'タスク登録';
-  submitTask.textContent = '登録';
-  assigneeCombobox.close();
-  showListZone();
-});
-
-form.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  formError.textContent = '';
-  const values = Object.fromEntries(new FormData(form));
-  values.groupId = currentGroupId;
-  values.startAt = values.startAt === '' ? null : values.startAt;
-  values.endAt = values.endAt === '' ? null : values.endAt;
-  try {
-    const response = await fetch(editingTaskId === null ? '/api/tasks' : `/api/tasks/${editingTaskId}`, {
-      method: editingTaskId === null ? 'POST' : 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-CSRF-TOKEN': await csrfToken()
-      },
-      body: JSON.stringify(values)
-    });
-    if (!response.ok) {
-      if (response.status === 400) {
-        throw new Error('終了日時は開始日時以降にしてください');
-      }
-      throw new Error('登録に失敗しました');
-    }
-    form.reset();
-    assigneeCombobox.close();
-    editingTaskId = null;
-    formTitle.textContent = 'タスク登録';
-    submitTask.textContent = '登録';
-    await loadTasks();
-    showListZone();
-  } catch (error) {
-    formError.textContent = error.message;
-  }
+formActions = initializeTaskForm({
+  groupId: currentGroupId,
+  loadTasks: taskListView.loadTasks
 });
 
 let refreshMembers = () => Promise.resolve(false);
@@ -213,39 +29,16 @@ const groupActions = createGroupActions({
   groupName: currentGroupName,
   groupError,
   refreshMembers: () => refreshMembers(),
-  reloadTasks: loadTasks
+  reloadTasks: taskListView.loadTasks
 });
 refreshMembers = startMemberSync({
   groupId: currentGroupId,
   memberList: document.querySelector('#member-list'),
-  combobox: assigneeCombobox,
+  combobox: formActions.assigneeCombobox,
   syncRoleActions: groupActions.syncRoleActions,
-  reloadTasks: loadTasks,
-  errorElement: formError
+  reloadTasks: taskListView.loadTasks,
+  errorElement: document.querySelector('#form-error')
 });
 initializeGroupCopy();
 
-document.querySelectorAll('#task-filters select').forEach((filter) => {
-  filter.addEventListener('change', () => {
-    loadTasks().catch((error) => {
-      formError.textContent = error.message;
-    });
-  });
-});
-
-const taskStartAtInput = form.elements.startAt;
-const taskEndAtInput = form.elements.endAt;
-taskStartAtInput.required = false;
-taskEndAtInput.required = false;
-
-loadTasks().catch((error) => {
-  formError.textContent = error.message;
-});
-
-setInterval(() => {
-  if (!document.hidden) {
-    loadTasks().catch((error) => {
-      formError.textContent = error.message;
-    });
-  }
-}, 3000);
+taskListView.initialize();
