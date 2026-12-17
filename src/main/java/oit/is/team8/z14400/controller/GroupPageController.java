@@ -39,6 +39,7 @@ public class GroupPageController {
     }
 
     model.addAttribute("group", group);
+    model.addAttribute("username", user.getUsername());
     model.addAttribute("canDissolve", user.getId().equals(group.getAdminUserId()));
     return "group";
   }
