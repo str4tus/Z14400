@@ -1,18 +1,28 @@
 import { getCurrentUsername, redirectForGroupAccessError } from './task-api.js';
 
-const listZone = document.querySelector('#task-list-zone');
 const taskList = document.querySelector('#task-list');
 const formError = document.querySelector('#form-error');
 const assigneeFilter = document.querySelector('#filter-assignee');
 const statusFilter = document.querySelector('#filter-status');
 const deadlineFilter = document.querySelector('#filter-deadline');
 const taskSort = document.querySelector('#sort-tasks');
+const TASK_POLL_INTERVAL_MS = 3000;
+const DEADLINE_WARNING_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 function formatTaskDateTime(task) {
   if (task.startAt === null && task.endAt === null) return '期限なし';
   const startAt = task.startAt ?? '期限なし';
   const endAt = task.endAt ?? '期限なし';
   return `${startAt} - ${endAt}`;
+}
+
+function getTaskDeadlineState(task, now = Date.now()) {
+  if (!task.endAt) return '';
+  const endAt = new Date(task.endAt).getTime();
+  if (!Number.isFinite(endAt)) return '';
+  if (now > endAt) return 'overdue';
+  if (endAt - now < DEADLINE_WARNING_WINDOW_MS) return 'near-deadline';
+  return '';
 }
 
 function updateAssigneeOptions(tasks, username) {
@@ -35,12 +45,32 @@ function updateAssigneeOptions(tasks, username) {
 
 export function createTaskListView({ groupId, onEdit, onDelete }) {
   let taskLoadSequence = 0;
+  let pollTimer = null;
 
   function renderTasks(tasks) {
+    const now = Date.now();
     taskList.replaceChildren();
     tasks.forEach((task) => {
       const item = document.createElement('li');
-      item.textContent = `${task.content} / 担当者: ${task.assignee} / 状態: ${task.status} / ${formatTaskDateTime(task)}`;
+      item.classList.add('task-item');
+      const deadlineState = getTaskDeadlineState(task, now);
+      if (deadlineState === 'overdue') {
+        item.classList.add('task-overdue');
+      }
+
+      const nameSpan = document.createElement('span');
+      nameSpan.classList.add('task-name');
+      nameSpan.textContent = task.content;
+      if (deadlineState === 'near-deadline') {
+        nameSpan.classList.add('task-name-near-deadline');
+      }
+
+      const metaSpan = document.createElement('span');
+      metaSpan.classList.add('task-meta');
+      metaSpan.textContent = ` / 担当者: ${task.assignee} / 状態: ${task.status} / ${formatTaskDateTime(task)}`;
+
+      item.append(nameSpan, metaSpan);
+
       const editButton = document.createElement('button');
       editButton.type = 'button';
       editButton.textContent = '編集';
@@ -99,14 +129,41 @@ export function createTaskListView({ groupId, onEdit, onDelete }) {
     });
   }
 
+  function pollTasks() {
+    if (document.visibilityState !== 'visible') return;
+    refresh();
+  }
+
+  function startPolling() {
+    if (pollTimer !== null || document.visibilityState !== 'visible') return;
+    pollTimer = window.setInterval(pollTasks, TASK_POLL_INTERVAL_MS);
+  }
+
+  function stopPolling() {
+    if (pollTimer === null) return;
+    window.clearInterval(pollTimer);
+    pollTimer = null;
+  }
+
   function initialize() {
     document.querySelectorAll('#task-filters select').forEach((filter) => {
       filter.addEventListener('change', refresh);
     });
-    refresh();
-    setInterval(() => {
-      if (!document.hidden) refresh();
-    }, 3000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        refresh();
+        startPolling();
+      } else {
+        stopPolling();
+      }
+    });
+    window.addEventListener('pagehide', stopPolling);
+    window.addEventListener('pageshow', startPolling);
+
+    if (document.visibilityState === 'visible') {
+      refresh();
+      startPolling();
+    }
   }
 
   return { initialize, loadTasks };

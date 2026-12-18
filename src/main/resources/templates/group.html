@@ -40,6 +40,23 @@
     .assignee-option.is-active {
       background-color: #e6f0ff;
     }
+
+    .task-list {
+      padding-left: 1.25rem;
+    }
+
+    .task-item {
+      padding: 0.25rem 0.5rem;
+    }
+
+    .task-name-near-deadline {
+      color: #c00;
+    }
+
+    .task-overdue {
+      color: #777;
+      background-color: #eee;
+    }
   </style>
 </head>
 
@@ -101,7 +118,7 @@
         </select>
       </div>
       <button id="show-create" type="button">タスク登録</button>
-      <ul id="task-list" aria-live="polite"></ul>
+      <ul id="task-list" class="task-list" aria-live="polite"></ul>
     </section>
 
     <section id="task-create-zone" aria-labelledby="task-form-title" hidden>
