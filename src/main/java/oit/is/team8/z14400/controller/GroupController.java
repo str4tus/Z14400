@@ -84,9 +84,10 @@ public class GroupController {
       throw new ResponseStatusException(HttpStatus.NOT_FOUND, "参加IDが無効です");
     }
 
-    if (!groupMapper.isMember(group.getId(), user.getId())) {
-      groupMapper.insertMembership(group.getId(), user.getId());
+    if (groupMapper.isMember(group.getId(), user.getId())) {
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "すでに参加済みです");
     }
+    groupMapper.insertMembership(group.getId(), user.getId());
     return group;
   }
 
