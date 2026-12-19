@@ -277,6 +277,7 @@ joinGroupForm.addEventListener('submit', async (event) => {
       body: JSON.stringify(values)
     });
     if (!response.ok) {
+      if (response.status === 409) throw new Error('すでに参加済みです');
       throw new Error(response.status === 404 ? '参加IDが無効です' : 'グループへの参加に失敗しました');
     }
     joinGroupForm.reset();
