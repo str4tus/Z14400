@@ -29,6 +29,31 @@ public interface TaskMapper {
       """)
   List<Task> findAllByGroupId(Long groupId);
 
+  @Select("""
+      <script>
+      SELECT id, group_id AS groupId, creator, content, assignee, status,
+          start_at AS startAt, end_at AS endAt
+      FROM tasks
+      WHERE group_id IN
+      <foreach item="groupId" collection="groupIds" open="(" separator="," close=")">
+        #{groupId}
+      </foreach>
+      ORDER BY group_id, id
+      </script>
+      """)
+  List<Task> findAllByGroupIds(@Param("groupIds") List<Long> groupIds);
+
+  @Select("""
+      SELECT DISTINCT t.assignee
+      FROM tasks t
+      INNER JOIN group_memberships gm ON t.group_id = gm.group_id
+      WHERE gm.user_id = #{userId}
+        AND t.assignee IS NOT NULL
+        AND TRIM(t.assignee) <> ''
+      ORDER BY t.assignee
+      """)
+  List<String> findDistinctAssigneesByUserId(@Param("userId") Long userId);
+
   @Update("""
       UPDATE tasks
       SET content = #{content}, assignee = #{assignee}, status = #{status},

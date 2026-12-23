@@ -1,9 +1,13 @@
 package oit.is.team8.z14400.controller;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -43,21 +47,49 @@ public class TaskController {
   }
 
   @GetMapping
-    public List<Task> list(@RequestParam(name = "groupId") Long groupId,
+  public List<Task> list(@RequestParam(name = "groupId") List<Long> groupIds,
       @RequestParam(name = "status", required = false) String status,
       @RequestParam(name = "assignee", required = false) String assignee,
       @RequestParam(name = "deadlineFilter", required = false) String deadlineFilter,
       @RequestParam(name = "sort", required = false) String sort,
       @AuthenticationPrincipal UserDetails user) {
-    Group group = groupMapper.findById(groupId);
-    if (group == null) {
-      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "グループが見つかりません");
+    if (groupIds == null || groupIds.isEmpty()) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "グループIDを指定してください");
     }
-    User currentUser = requireMembership(groupId, user);
-     List<Task> tasks = filterAndSortTasks(taskMapper.findAllByGroupId(groupId),
+    List<Long> uniqueGroupIds = new ArrayList<>(new LinkedHashSet<>(groupIds));
+    if (uniqueGroupIds.stream().anyMatch(Objects::isNull)) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "グループIDを正しく指定してください");
+    }
+    Map<Long, Group> groupsById = new LinkedHashMap<>();
+    for (Long groupId : uniqueGroupIds) {
+      Group group = groupMapper.findById(groupId);
+      if (group == null) {
+        throw new ResponseStatusException(HttpStatus.NOT_FOUND, "グループが見つかりません");
+      }
+      groupsById.put(groupId, group);
+    }
+    User currentUser = null;
+    for (Long groupId : uniqueGroupIds) {
+      currentUser = requireMembership(groupId, user);
+    }
+    User authenticatedUser = currentUser;
+    List<Task> tasks = filterAndSortTasks(taskMapper.findAllByGroupIds(uniqueGroupIds),
         status, assignee, deadlineFilter, sort);
-    tasks.forEach(task -> task.setCanDelete(canDelete(task, group, currentUser)));
+    tasks.forEach(task -> task.setCanDelete(
+        canDelete(task, groupsById.get(task.getGroupId()), authenticatedUser)));
     return tasks;
+  }
+
+  @GetMapping("/assignees")
+  public List<String> assignees(@AuthenticationPrincipal UserDetails userDetails) {
+    if (userDetails == null) {
+      throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+    }
+    User currentUser = userMapper.findByUsername(userDetails.getUsername());
+    if (currentUser == null) {
+      throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+    }
+    return taskMapper.findDistinctAssigneesByUserId(currentUser.getId());
   }
 
   @GetMapping("/home")
