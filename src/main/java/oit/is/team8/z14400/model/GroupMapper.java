@@ -1,5 +1,6 @@
 package oit.is.team8.z14400.model;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 import org.apache.ibatis.annotations.Delete;
@@ -109,6 +110,24 @@ public interface GroupMapper {
       ORDER BY g.id
       """)
   List<Group> findGroupsByUserId(Long userId);
+
+  @Select("""
+      SELECT g.id, g.name, g.join_id AS joinId, g.admin_user_id AS adminUserId,
+          COUNT(t.id) AS taskCount,
+          SUM(CASE WHEN t.status <> '完了' AND t.end_at IS NOT NULL
+              AND t.end_at >= #{now} AND t.end_at < #{nearLimit} THEN 1 ELSE 0 END)
+              AS nearDeadlineCount,
+          SUM(CASE WHEN t.status <> '完了' AND t.end_at IS NOT NULL
+              AND t.end_at < #{now} THEN 1 ELSE 0 END) AS overdueCount
+      FROM task_groups g
+      INNER JOIN group_memberships gm ON g.id = gm.group_id
+      LEFT JOIN tasks t ON g.id = t.group_id
+      WHERE gm.user_id = #{userId}
+      GROUP BY g.id, g.name, g.join_id, g.admin_user_id
+      ORDER BY g.id
+      """)
+  List<Group> findGroupSummariesByUserId(@Param("userId") Long userId,
+      @Param("now") LocalDateTime now, @Param("nearLimit") LocalDateTime nearLimit);
 
   default Group findByIdWithMembers(Long groupId) {
     Group group = findById(groupId);

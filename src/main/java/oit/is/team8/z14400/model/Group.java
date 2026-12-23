@@ -16,6 +16,9 @@ public class Group {
   private Long adminUserId;
   private List<User> members = new ArrayList<>();
   private boolean canDissolve;
+  private int taskCount;
+  private int nearDeadlineCount;
+  private int overdueCount;
 
   public Group() {
   }
@@ -86,5 +89,29 @@ public class Group {
 
   public void setCanDissolve(boolean canDissolve) {
     this.canDissolve = canDissolve;
+  }
+
+  public int getTaskCount() {
+    return taskCount;
+  }
+
+  public void setTaskCount(int taskCount) {
+    this.taskCount = taskCount;
+  }
+
+  public int getNearDeadlineCount() {
+    return nearDeadlineCount;
+  }
+
+  public void setNearDeadlineCount(int nearDeadlineCount) {
+    this.nearDeadlineCount = nearDeadlineCount;
+  }
+
+  public int getOverdueCount() {
+    return overdueCount;
+  }
+
+  public void setOverdueCount(int overdueCount) {
+    this.overdueCount = overdueCount;
   }
 }
