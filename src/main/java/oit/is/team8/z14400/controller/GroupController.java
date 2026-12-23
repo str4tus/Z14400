@@ -1,5 +1,6 @@
 package oit.is.team8.z14400.controller;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -48,7 +49,9 @@ public class GroupController {
   @GetMapping
   public List<Group> list(@AuthenticationPrincipal UserDetails userDetails) {
     User user = requireUser(userDetails);
-    List<Group> groups = groupMapper.findGroupsByUserId(user.getId());
+    LocalDateTime now = LocalDateTime.now();
+    List<Group> groups = groupMapper.findGroupSummariesByUserId(
+        user.getId(), now, now.plusHours(24));
     groups.forEach(group -> group.setCanDissolve(user.getId().equals(group.getAdminUserId())));
     return groups;
   }
