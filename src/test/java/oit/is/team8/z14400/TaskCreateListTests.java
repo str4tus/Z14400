@@ -1,5 +1,6 @@
 package oit.is.team8.z14400;
 
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
@@ -520,6 +521,174 @@ class TaskCreateListTests {
         .andExpect(jsonPath("$[2].content", is("期限近い")))
         .andExpect(jsonPath("$[3].content", is("期限なし")));
       }
+
+  @Test
+  @WithMockUser(username = "task-user")
+  void 複数グループ指定で各グループ権限に応じたcanDelete付きタスク一覧を取得できる() throws Exception {
+    Group groupA = createGroup("task-user");
+    User anotherUser = new User("another-user", "encoded-password");
+    userMapper.insert(anotherUser);
+    User taskUser = userMapper.findByUsername("task-user");
+    groupMapper.insertMembership(groupA.getId(), anotherUser.getId());
+
+    Group groupB = groupMapper.save(new Group("別グループB", anotherUser.getId()));
+    groupMapper.insertMembership(groupB.getId(), anotherUser.getId());
+    groupMapper.insertMembership(groupB.getId(), taskUser.getId());
+
+    // groupA: task-userが管理者のため他人のタスクも削除可能
+    createTask(groupA, "グループA-他人作成", "another-user");
+    // groupB: task-userは一般メンバーのため自分作成のみ削除可能
+    createTask(groupB, "グループB-自分作成", "task-user");
+    createTask(groupB, "グループB-他人作成", "another-user");
+
+    mockMvc.perform(get("/api/tasks")
+        .param("groupId", groupA.getId() + "," + groupB.getId()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$", hasSize(3)))
+        .andExpect(jsonPath("$[0].groupId", is(groupA.getId().intValue())))
+        .andExpect(jsonPath("$[0].content", is("グループA-他人作成")))
+        .andExpect(jsonPath("$[0].canDelete", is(true)))
+        .andExpect(jsonPath("$[1].groupId", is(groupB.getId().intValue())))
+        .andExpect(jsonPath("$[1].content", is("グループB-自分作成")))
+        .andExpect(jsonPath("$[1].canDelete", is(true)))
+        .andExpect(jsonPath("$[2].groupId", is(groupB.getId().intValue())))
+        .andExpect(jsonPath("$[2].content", is("グループB-他人作成")))
+        .andExpect(jsonPath("$[2].canDelete", is(false)));
+  }
+
+  @Test
+  @WithMockUser(username = "task-user")
+  void 複数グループ指定でも絞り込みと並び替えが適用される() throws Exception {
+    Group groupA = createGroup("task-user");
+    User anotherUser = new User("another-user", "encoded-password");
+    userMapper.insert(anotherUser);
+    User taskUser = userMapper.findByUsername("task-user");
+
+    Group groupB = groupMapper.save(new Group("別グループB", anotherUser.getId()));
+    groupMapper.insertMembership(groupB.getId(), anotherUser.getId());
+    groupMapper.insertMembership(groupB.getId(), taskUser.getId());
+
+    LocalDateTime now = LocalDateTime.now();
+    createTask(groupA, "A-期限遅い", "alice", "進行中", now.plusDays(5));
+    createTask(groupA, "A-状態不一致", "alice", "未着手", now.plusDays(1));
+    createTask(groupA, "A-担当者不一致", "bob", "進行中", now.plusDays(1));
+    createTask(groupA, "A-期限なし", "alice", "進行中", null);
+    createTask(groupB, "B-期限近い", "alice", "進行中", now.plusDays(2));
+    createTask(groupB, "B-期限切れ", "alice", "進行中", now.minusDays(1));
+
+    String groupIdsParam = groupA.getId() + "," + groupB.getId();
+
+    mockMvc.perform(get("/api/tasks")
+        .param("groupId", groupIdsParam)
+        .param("status", "進行中")
+        .param("assignee", "alice")
+        .param("deadlineFilter", "hasDeadline")
+        .param("sort", "endAtAsc"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$", hasSize(3)))
+        .andExpect(jsonPath("$[0].content", is("B-期限切れ")))
+        .andExpect(jsonPath("$[1].content", is("B-期限近い")))
+        .andExpect(jsonPath("$[2].content", is("A-期限遅い")));
+
+    mockMvc.perform(get("/api/tasks")
+        .param("groupId", groupIdsParam)
+        .param("status", "進行中")
+        .param("assignee", "alice")
+        .param("sort", "endAtDesc"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$", hasSize(4)))
+        .andExpect(jsonPath("$[0].content", is("A-期限遅い")))
+        .andExpect(jsonPath("$[1].content", is("B-期限近い")))
+        .andExpect(jsonPath("$[2].content", is("B-期限切れ")))
+        .andExpect(jsonPath("$[3].content", is("A-期限なし")));
+
+    mockMvc.perform(get("/api/tasks")
+        .param("groupId", groupIdsParam)
+        .param("deadlineFilter", "noDeadline"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$", hasSize(1)))
+        .andExpect(jsonPath("$[0].content", is("A-期限なし")));
+
+    mockMvc.perform(get("/api/tasks")
+        .param("groupId", groupIdsParam)
+        .param("deadlineFilter", "overdue"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$", hasSize(1)))
+        .andExpect(jsonPath("$[0].content", is("B-期限切れ")));
+  }
+
+  @Test
+  @WithMockUser(username = "task-user")
+  void 未所属グループを含む複数グループ指定は403になる() throws Exception {
+    Group groupA = createGroup("task-user");
+    User anotherUser = new User("another-user", "encoded-password");
+    userMapper.insert(anotherUser);
+    Group groupC = groupMapper.save(new Group("未所属グループC", anotherUser.getId()));
+    groupMapper.insertMembership(groupC.getId(), anotherUser.getId());
+    createTask(groupC, "未所属のタスク", "another-user");
+
+    mockMvc.perform(get("/api/tasks")
+        .param("groupId", groupA.getId() + "," + groupC.getId()))
+        .andExpect(status().isForbidden());
+  }
+
+  @Test
+  @WithMockUser(username = "task-user")
+  void groupIdが空指定のときは400になる() throws Exception {
+    createGroup("task-user");
+
+    mockMvc.perform(get("/api/tasks").param("groupId", ""))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  @WithMockUser(username = "task-user")
+  void 存在しないgroupIdを含む指定は404になる() throws Exception {
+    Group groupA = createGroup("task-user");
+
+    mockMvc.perform(get("/api/tasks").param("groupId", "999999"))
+        .andExpect(status().isNotFound());
+
+    mockMvc.perform(get("/api/tasks").param("groupId", groupA.getId() + ",999999"))
+        .andExpect(status().isNotFound());
+  }
+
+  @Test
+  @WithMockUser(username = "task-user")
+  void 担当者一覧APIは所属グループ全体の重複なし担当者名だけを返す() throws Exception {
+    Group groupA = createGroup("task-user");
+    User anotherUser = new User("another-user", "encoded-password");
+    userMapper.insert(anotherUser);
+    User taskUser = userMapper.findByUsername("task-user");
+
+    Group groupB = groupMapper.save(new Group("所属グループB", anotherUser.getId()));
+    groupMapper.insertMembership(groupB.getId(), anotherUser.getId());
+    groupMapper.insertMembership(groupB.getId(), taskUser.getId());
+
+    Group groupC = groupMapper.save(new Group("未所属グループC", anotherUser.getId()));
+    groupMapper.insertMembership(groupC.getId(), anotherUser.getId());
+
+    createTask(groupA, "A1", "alice", "未着手", null);
+    createTask(groupA, "A2", "bob", "進行中", null);
+    createTask(groupB, "B1", "bob", "完了", null);
+    createTask(groupB, "B2", "carol", "未着手", null);
+    createTask(groupC, "C1", "dave", "未着手", null);
+
+    mockMvc.perform(get("/api/tasks/assignees"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$", hasSize(3)))
+        .andExpect(jsonPath("$", containsInAnyOrder("alice", "bob", "carol")));
+  }
+
+  @Test
+  @WithMockUser(username = "task-user")
+  void 所属グループにタスクがないとき担当者一覧APIは空配列を返す() throws Exception {
+    createGroup("task-user");
+
+    mockMvc.perform(get("/api/tasks/assignees"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$", hasSize(0)));
+  }
 
   private Task createTask(Group group, String content, String creator) {
     Task task = new Task();
