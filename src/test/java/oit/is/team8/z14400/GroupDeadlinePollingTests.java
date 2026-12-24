@@ -1,5 +1,6 @@
 package oit.is.team8.z14400;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
@@ -12,6 +13,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -119,10 +121,10 @@ class GroupDeadlinePollingTests {
 
   @Test
   void 期限間近は24時間未満のタスク名だけを赤文字で表示する() throws IOException {
-    String script = readResource("classpath:/static/task-list-view.js");
+    String script = readResource("classpath:/static/task-item-view.js");
     String template = readResource("classpath:/templates/group.html");
 
-    assertTrue(script.contains("const DEADLINE_WARNING_WINDOW_MS = 24 * 60 * 60 * 1000"));
+    assertTrue(script.contains("export const DEADLINE_WARNING_WINDOW_MS = 24 * 60 * 60 * 1000"));
     assertTrue(script.contains("endAt - now < DEADLINE_WARNING_WINDOW_MS"));
     assertTrue(script.contains("nameSpan.classList.add('task-name-near-deadline')"));
     assertTrue(template.contains(".task-name-near-deadline"));
@@ -142,7 +144,7 @@ class GroupDeadlinePollingTests {
         .andExpect(jsonPath("$", hasSize(1)))
         .andExpect(jsonPath("$[0].content", is("期限切れ表示テスト")));
 
-    String script = readResource("classpath:/static/task-list-view.js");
+    String script = readResource("classpath:/static/task-item-view.js");
     String template = readResource("classpath:/templates/group.html");
 
     int overdueCheckIndex = script.indexOf("if (now > endAt) return 'overdue'");
@@ -154,6 +156,49 @@ class GroupDeadlinePollingTests {
     assertTrue(template.contains(".task-overdue"));
     assertTrue(template.contains("color: #777"));
     assertTrue(template.contains("background-color: #eee"));
+  }
+
+  @Test
+  void 完了タスクは期限間近や期限切れ判定から除外され赤文字もグレーアウトも付かない() throws IOException {
+    String script = readResource("classpath:/static/task-item-view.js");
+
+    int completedCheckIndex = script.indexOf("if (task.status === '完了') return ''");
+    int overdueCheckIndex = script.indexOf("if (now > endAt) return 'overdue'");
+    int nearDeadlineCheckIndex = script.indexOf("if (endAt - now < DEADLINE_WARNING_WINDOW_MS) return 'near-deadline'");
+    assertTrue(completedCheckIndex >= 0);
+    assertTrue(overdueCheckIndex > completedCheckIndex);
+    assertTrue(nearDeadlineCheckIndex > completedCheckIndex);
+  }
+
+  @Test
+  void 共通タスク描画モジュールとタスク取得APIモジュールがグループ画面から利用される() throws Exception {
+    mockMvc.perform(get("/task-item-view.js").with(user("common-module-user")))
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString("export const DEADLINE_WARNING_WINDOW_MS")))
+        .andExpect(content().string(containsString("export function formatTaskDateTime")))
+        .andExpect(content().string(containsString("export function getTaskDeadlineState")))
+        .andExpect(content().string(containsString("export function createTaskListItem")))
+        .andExpect(content().string(containsString("item.classList.add('task-item')")))
+        .andExpect(content().string(containsString("nameSpan.classList.add('task-name')")))
+        .andExpect(content().string(containsString("metaSpan.classList.add('task-meta')")))
+        .andExpect(content().string(containsString("typeof onEdit === 'function'")))
+        .andExpect(content().string(containsString("typeof onDelete === 'function' && task.canDelete")));
+
+    String listViewScript = readResource("classpath:/static/task-list-view.js");
+    assertTrue(listViewScript.contains("import { createTaskListItem } from './task-item-view.js'"));
+    assertTrue(listViewScript
+        .contains("import { fetchTasks, getCurrentUsername, redirectForGroupAccessError } from './task-api.js'"));
+    assertTrue(listViewScript.contains("createTaskListItem(task, { now, onEdit, onDelete })"));
+    assertTrue(listViewScript.contains("fetchTasks(groupId"));
+
+    String apiScript = readResource("classpath:/static/task-api.js");
+    assertTrue(apiScript.contains("export async function fetchTasks(groupIds, filters = {})"));
+    assertTrue(apiScript.contains("Array.isArray(groupIds)"));
+    assertTrue(apiScript.contains("params.append('groupId', String(id))"));
+    assertTrue(apiScript.contains("export async function fetchAssignees()"));
+    assertTrue(apiScript.contains("/api/tasks/assignees"));
+    assertTrue(apiScript.contains("export function getCurrentUsername()"));
+    assertTrue(apiScript.contains("export async function groupCsrfToken()"));
   }
 
   @Test
