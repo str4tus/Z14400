@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -145,6 +146,31 @@ public class TaskController {
     normalizeTaskDateTime(task);
     task.setId(id);
     if (taskMapper.update(task) == 0) {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    }
+    return taskMapper.findById(id);
+  }
+
+  @PatchMapping("/{id}/status")
+  public Task updateStatus(@PathVariable("id") Long id,
+      @RequestBody Map<String, String> body,
+      @AuthenticationPrincipal UserDetails user) {
+    Task task = taskMapper.findById(id);
+    if (task == null) {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    }
+
+    String status = body == null ? null : body.get("status");
+    if (!List.of("未着手", "進行中", "完了").contains(status)) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "不正な状態です");
+    }
+
+    User currentUser = requireMembership(task.getGroupId(), user);
+    if (!Objects.equals(task.getAssignee(), currentUser.getUsername())) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    }
+
+    if (taskMapper.updateStatus(id, status) == 0) {
       throw new ResponseStatusException(HttpStatus.NOT_FOUND);
     }
     return taskMapper.findById(id);
