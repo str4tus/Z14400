@@ -1,5 +1,6 @@
 package oit.is.team8.z14400;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -22,6 +23,7 @@ class HomeTaskPriorityTests {
   void 期限間近期限切れ通常の順にタスクを並べる() throws IOException {
     String script = readResource("classpath:/static/home.js");
 
+    assertTrue(script.contains("import { createTaskListItem, getTaskDeadlineState } from './task-item-view.js'"));
     assertTrue(script.contains("case 'near-deadline':\n      return 0"));
     assertTrue(script.contains("case 'overdue':\n      return 1"));
     assertTrue(script.contains("default:\n      return 2"));
@@ -30,28 +32,36 @@ class HomeTaskPriorityTests {
   }
 
   @Test
-  void 期限状態のあるグループには該当するラベルを表示する() throws IOException {
+  void 各グループにタスク件数を常時表示し期限状態がある件数だけラベルを表示する() throws IOException {
     String script = readResource("classpath:/static/home.js");
     String template = readResource("classpath:/templates/home.html");
 
-    assertTrue(script.contains("deadlineStates.has('near-deadline')"));
-    assertTrue(script.contains("createDeadlineLabel('期限間近', 'group-deadline-near')"));
-    assertTrue(script.contains("deadlineStates.has('overdue')"));
-    assertTrue(script.contains("createDeadlineLabel('期限切れ', 'group-deadline-overdue')"));
-    assertTrue(script.contains("item.append(link, toggle, ...deadlineLabels, taskPanel)"));
+    assertTrue(script.contains("countLabel.textContent = `タスク: ${group.taskCount ?? 0}件`"));
+    assertTrue(script.contains("if (group.nearDeadlineCount > 0)"));
+    assertTrue(script.contains(
+        "createDeadlineLabel(`期限間近: ${group.nearDeadlineCount}件`, 'group-deadline-near')"));
+    assertTrue(script.contains("if (group.overdueCount > 0)"));
+    assertTrue(script.contains(
+        "createDeadlineLabel(`期限切れ: ${group.overdueCount}件`, 'group-deadline-overdue')"));
+    assertTrue(template.contains(".group-task-count"));
     assertTrue(template.contains(".group-deadline-label"));
     assertTrue(template.contains(".group-deadline-near"));
     assertTrue(template.contains(".group-deadline-overdue"));
   }
 
   @Test
-  void 期限状態のないグループにはラベルを追加しない() throws IOException {
+  void グループ枠を再生成せず部分更新し展開中グループのタスクリストだけを更新する() throws IOException {
     String script = readResource("classpath:/static/home.js");
 
-    assertTrue(script.contains("const deadlineLabels = [];"));
-    assertTrue(script.contains("if (deadlineStates.has('near-deadline'))"));
-    assertTrue(script.contains("if (deadlineStates.has('overdue'))"));
-    assertTrue(script.contains("item.append(link, toggle, ...deadlineLabels, taskPanel)"));
+    assertTrue(script.contains("const groupRows = new Map()"));
+    assertTrue(script.contains("function syncGroupList(groups)"));
+    assertTrue(script.contains("function updateGroupSummary(summaryContainer, group)"));
+    assertTrue(script.contains("function renderExpandedGroupTasks(tasks)"));
+    assertTrue(script.contains("taskList.classList.add('task-list')"));
+    assertTrue(script.contains("createTaskListItem(task, { now: deadlineCheckTime })"));
+    assertFalse(script.contains("onEdit"));
+    assertFalse(script.contains("onDelete"));
+    assertFalse(script.contains("groupList.replaceChildren();"));
   }
 
   private String readResource(String location) throws IOException {

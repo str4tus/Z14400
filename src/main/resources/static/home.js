@@ -1,3 +1,6 @@
+import { fetchAssignees, fetchTasks, getCurrentUsername, groupCsrfToken } from './task-api.js';
+import { createTaskListItem, getTaskDeadlineState } from './task-item-view.js';
+
 const groupList = document.querySelector('#group-list');
 const groupError = document.querySelector('#group-error');
 const createGroupForm = document.querySelector('#create-group-form');
@@ -7,176 +10,239 @@ const assigneeFilter = document.querySelector('#home-assignee-filter');
 const deadlineFilter = document.querySelector('#home-deadline-filter');
 const sortFilter = document.querySelector('#home-sort');
 const TASK_POLL_INTERVAL_MS = 3000;
-const DEADLINE_WARNING_WINDOW_MS = 24 * 60 * 60 * 1000;
-let expandedGroupIds = new Set();
-let loadSequence = 0;
+const expandedGroupIds = new Set();
+const groupRows = new Map();
+let groupLoadSequence = 0;
+let taskLoadSequence = 0;
 let homePollTimer = null;
+let hasLoadError = false;
 
-async function getGroupCsrfToken() {
-  const response = await fetch('/api/groups/csrf');
-  if (!response.ok) throw new Error('操作の準備に失敗しました');
-  return (await response.json()).token;
+function clearLoadError() {
+  if (!hasLoadError) return;
+  groupError.textContent = '';
+  hasLoadError = false;
 }
 
-async function loadGroups() {
-  const sequence = ++loadSequence;
-  expandedGroupIds = new Set(
-    [...groupList.querySelectorAll('button[aria-expanded="true"]')]
-      .map((button) => button.dataset.groupId)
-  );
-  const [groupsResponse, allTasksResponse, currentUserResponse, tasksResponse] = await Promise.all([
+function handleLoadError(error) {
+  hasLoadError = true;
+  groupError.textContent = error.message;
+}
+
+function isGroupAccessError(error) {
+  const status = error?.response?.status;
+  return status === 404 || status === 403;
+}
+
+function getTaskFilters() {
+  const filters = {};
+  if (statusFilter.value) filters.status = statusFilter.value;
+  if (assigneeFilter.value) filters.assignee = assigneeFilter.value;
+  if (deadlineFilter.value) filters.deadlineFilter = deadlineFilter.value;
+  if (sortFilter.value && sortFilter.value !== 'order') filters.sort = sortFilter.value;
+  return filters;
+}
+
+async function loadGroups({ allowResync = true } = {}) {
+  const sequence = ++groupLoadSequence;
+  const [groupsResponse, assignees, username] = await Promise.all([
     fetch('/api/groups', { cache: 'no-store' }),
-    fetch('/api/tasks/home', { cache: 'no-store' }),
-    fetch('/api/tasks/current-user', { cache: 'no-store' }),
-    fetchHomeTasksWithFilters()
+    fetchAssignees(),
+    getCurrentUsername()
   ]);
   if (!groupsResponse.ok) throw new Error('グループ一覧を取得できませんでした');
-  if (!allTasksResponse.ok) throw new Error('担当者一覧を取得できませんでした');
-  if (!currentUserResponse.ok) throw new Error('ログインユーザーを取得できませんでした');
-  if (!tasksResponse.ok) throw new Error('タスク一覧を取得できませんでした');
 
   const groups = await groupsResponse.json();
-  const allGroupedTasks = await allTasksResponse.json();
-  const currentUser = await currentUserResponse.json();
-  const groupedTasks = await tasksResponse.json();
-  if (sequence !== loadSequence) return;
-  updateAssigneeOptions(allGroupedTasks, currentUser.username);
-  const deadlineCheckTime = Date.now();
-  const tasksByGroupId = new Map(
-    groupedTasks.map((entry) => [String(entry.groupId), entry.tasks])
-  );
-  const deadlineStatesByGroupId = new Map(
-    allGroupedTasks.map((entry) => [
-      String(entry.groupId),
-      new Set(entry.tasks
-        .map((task) => getTaskDeadlineState(task, deadlineCheckTime))
-        .filter(Boolean))
-    ])
-  );
-  groupList.replaceChildren();
-  if (groups.length === 0) {
-    const emptyItem = document.createElement('li');
-    emptyItem.textContent = '所属しているグループはありません。';
-    groupList.append(emptyItem);
+  if (sequence !== groupLoadSequence) return;
+
+  updateAssigneeOptions(assignees, username);
+  syncGroupList(groups);
+
+  if (expandedGroupIds.size === 0) {
+    clearLoadError();
+    return;
+  }
+  await loadExpandedTasks({ allowResync });
+}
+
+async function loadExpandedTasks({ allowResync = true } = {}) {
+  const targetGroupIds = [...expandedGroupIds].filter((groupId) => groupRows.has(groupId));
+  if (targetGroupIds.length === 0) {
+    clearLoadError();
     return;
   }
 
-  groups.forEach((group) => {
-    const item = document.createElement('li');
-    const link = document.createElement('a');
-    link.href = `/groups/${encodeURIComponent(group.id)}`;
-    link.textContent = group.name;
-
-    const taskPanelId = `group-tasks-${group.id}`;
-    const toggle = document.createElement('button');
-    toggle.type = 'button';
-    toggle.textContent = 'タスクを表示';
-    toggle.setAttribute('aria-expanded', 'false');
-    toggle.setAttribute('aria-controls', taskPanelId);
-    toggle.dataset.groupId = String(group.id);
-
-    const taskPanel = document.createElement('div');
-    taskPanel.id = taskPanelId;
-    taskPanel.hidden = true;
-    const isExpanded = expandedGroupIds.has(String(group.id));
-    toggle.setAttribute('aria-expanded', String(isExpanded));
-    toggle.textContent = isExpanded ? 'タスクを隠す' : 'タスクを表示';
-    taskPanel.hidden = !isExpanded;
-    const deadlineStates = deadlineStatesByGroupId.get(String(group.id)) || new Set();
-    const deadlineLabels = [];
-    if (deadlineStates.has('near-deadline')) {
-      deadlineLabels.push(createDeadlineLabel('期限間近', 'group-deadline-near'));
+  const sequence = ++taskLoadSequence;
+  try {
+    const tasks = await fetchTasks(targetGroupIds, getTaskFilters());
+    if (sequence !== taskLoadSequence) return;
+    renderExpandedGroupTasks(tasks);
+    clearLoadError();
+  } catch (error) {
+    if (sequence !== taskLoadSequence) return;
+    if (allowResync && isGroupAccessError(error)) {
+      await loadGroups({ allowResync: false });
+      return;
     }
-    if (deadlineStates.has('overdue')) {
-      deadlineLabels.push(createDeadlineLabel('期限切れ', 'group-deadline-overdue'));
+    throw error;
+  }
+}
+
+function syncGroupList(groups) {
+  if (groups.length === 0) {
+    expandedGroupIds.clear();
+    groupRows.clear();
+    if (!groupList.querySelector('li[data-empty="true"]')) {
+      const emptyItem = document.createElement('li');
+      emptyItem.dataset.empty = 'true';
+      emptyItem.textContent = '所属しているグループはありません。';
+      groupList.replaceChildren(emptyItem);
+    }
+    return;
+  }
+
+  groupList.querySelector('li[data-empty="true"]')?.remove();
+
+  const validGroupIds = new Set(groups.map((group) => String(group.id)));
+  [...groupRows.entries()].forEach(([groupId, row]) => {
+    if (!validGroupIds.has(groupId)) {
+      row.item.remove();
+      groupRows.delete(groupId);
+      expandedGroupIds.delete(groupId);
+    }
+  });
+
+  groups.forEach((group, index) => {
+    const groupId = String(group.id);
+    let row = groupRows.get(groupId);
+    if (!row) {
+      row = createGroupRow(group);
+      groupRows.set(groupId, row);
     }
 
-    const tasks = [...(tasksByGroupId.get(String(group.id)) || [])]
+    if (row.link.textContent !== group.name) {
+      row.link.textContent = group.name;
+    }
+    updateGroupSummary(row.summaryContainer, group);
+
+    const isExpanded = expandedGroupIds.has(groupId);
+    row.toggle.setAttribute('aria-expanded', String(isExpanded));
+    row.toggle.textContent = isExpanded ? 'タスクを隠す' : 'タスクを表示';
+    row.taskPanel.hidden = !isExpanded;
+
+    if (groupList.children[index] !== row.item) {
+      groupList.insertBefore(row.item, groupList.children[index] || null);
+    }
+  });
+}
+
+function createGroupRow(group) {
+  const groupId = String(group.id);
+  const item = document.createElement('li');
+  item.dataset.groupId = groupId;
+
+  const link = document.createElement('a');
+  link.href = `/groups/${encodeURIComponent(group.id)}`;
+  link.textContent = group.name;
+
+  const taskPanelId = `group-tasks-${group.id}`;
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.textContent = 'タスクを表示';
+  toggle.setAttribute('aria-expanded', 'false');
+  toggle.setAttribute('aria-controls', taskPanelId);
+  toggle.dataset.groupId = groupId;
+
+  const summaryContainer = document.createElement('span');
+  summaryContainer.classList.add('group-summary');
+
+  const taskPanel = document.createElement('div');
+  taskPanel.id = taskPanelId;
+  taskPanel.hidden = true;
+
+  const emptyMessage = document.createElement('p');
+  emptyMessage.textContent = 'タスクはありません';
+
+  const taskList = document.createElement('ul');
+  taskList.classList.add('task-list');
+  taskList.hidden = true;
+
+  taskPanel.append(emptyMessage, taskList);
+
+  toggle.addEventListener('click', () => {
+    const isExpanded = toggle.getAttribute('aria-expanded') === 'true';
+    toggle.setAttribute('aria-expanded', String(!isExpanded));
+    toggle.textContent = isExpanded ? 'タスクを表示' : 'タスクを隠す';
+    taskPanel.hidden = isExpanded;
+    if (isExpanded) {
+      expandedGroupIds.delete(groupId);
+      taskLoadSequence++;
+    } else {
+      expandedGroupIds.add(groupId);
+      loadExpandedTasks().catch(handleLoadError);
+    }
+  });
+
+  item.append(link, toggle, summaryContainer, taskPanel);
+  return { item, link, toggle, summaryContainer, taskPanel, emptyMessage, taskList };
+}
+
+function updateGroupSummary(summaryContainer, group) {
+  const labels = [];
+  const countLabel = document.createElement('span');
+  countLabel.classList.add('group-task-count');
+  countLabel.textContent = `タスク: ${group.taskCount ?? 0}件`;
+  labels.push(countLabel);
+
+  if (group.nearDeadlineCount > 0) {
+    labels.push(createDeadlineLabel(`期限間近: ${group.nearDeadlineCount}件`, 'group-deadline-near'));
+  }
+  if (group.overdueCount > 0) {
+    labels.push(createDeadlineLabel(`期限切れ: ${group.overdueCount}件`, 'group-deadline-overdue'));
+  }
+  summaryContainer.replaceChildren(...labels);
+}
+
+function renderExpandedGroupTasks(tasks) {
+  const deadlineCheckTime = Date.now();
+  const tasksByGroupId = new Map();
+  tasks.forEach((task) => {
+    const groupId = String(task.groupId);
+    if (!tasksByGroupId.has(groupId)) {
+      tasksByGroupId.set(groupId, []);
+    }
+    tasksByGroupId.get(groupId).push(task);
+  });
+
+  expandedGroupIds.forEach((groupId) => {
+    const row = groupRows.get(groupId);
+    if (!row) return;
+    const groupTasks = [...(tasksByGroupId.get(groupId) || [])]
       .sort((first, second) =>
         getTaskPriority(first, deadlineCheckTime) - getTaskPriority(second, deadlineCheckTime));
-    if (tasks.length === 0) {
-      const emptyMessage = document.createElement('p');
-      emptyMessage.textContent = 'タスクはありません';
-      taskPanel.append(emptyMessage);
+
+    if (groupTasks.length === 0) {
+      row.taskList.replaceChildren();
+      row.taskList.hidden = true;
+      row.emptyMessage.hidden = false;
     } else {
-      const taskList = document.createElement('ul');
-      tasks.forEach((task) => taskList.append(createTaskItem(task)));
-      taskPanel.append(taskList);
+      row.emptyMessage.hidden = true;
+      row.taskList.hidden = false;
+      row.taskList.replaceChildren(
+        ...groupTasks.map((task) => createTaskListItem(task, { now: deadlineCheckTime }))
+      );
     }
-
-    toggle.addEventListener('click', () => {
-      const isExpanded = toggle.getAttribute('aria-expanded') === 'true';
-      toggle.setAttribute('aria-expanded', String(!isExpanded));
-      toggle.textContent = isExpanded ? 'タスクを表示' : 'タスクを隠す';
-      taskPanel.hidden = isExpanded;
-      if (isExpanded) {
-        expandedGroupIds.delete(String(group.id));
-      } else {
-        expandedGroupIds.add(String(group.id));
-      }
-    });
-
-    item.append(link, toggle, ...deadlineLabels, taskPanel);
-    groupList.append(item);
   });
 }
 
-function fetchHomeTasksWithFilters() {
-  const params = new URLSearchParams();
-  if (statusFilter.value) params.set('status', statusFilter.value);
-  if (assigneeFilter.value) params.set('assignee', assigneeFilter.value);
-  if (deadlineFilter.value) params.set('deadlineFilter', deadlineFilter.value);
-  if (sortFilter.value) params.set('sort', sortFilter.value);
-  const query = params.toString();
-  return fetch(`/api/tasks/home${query ? `?${query}` : ''}`, { cache: 'no-store' });
-}
-
-function updateAssigneeOptions(groupedTasks, username) {
+function updateAssigneeOptions(assignees, username) {
   const selectedAssignee = assigneeFilter.value;
-  const assignees = new Set([username]);
-  groupedTasks.forEach((group) => {
-    group.tasks.forEach((task) => {
-      if (task.assignee) assignees.add(task.assignee);
-    });
-  });
+  const optionValues = new Set([username, ...assignees].filter(Boolean));
 
   assigneeFilter.replaceChildren(new Option('すべて', ''));
-  assignees.forEach((assignee) => {
+  optionValues.forEach((assignee) => {
     assigneeFilter.append(new Option(assignee, assignee));
   });
-  assigneeFilter.value = assignees.has(selectedAssignee) ? selectedAssignee : '';
-}
-
-function createTaskItem(task) {
-  const item = document.createElement('li');
-  const deadlineState = getTaskDeadlineState(task);
-  if (deadlineState === 'overdue') item.classList.add('task-overdue');
-
-  const details = document.createElement('div');
-  const fields = [
-    ['内容', task.content],
-    ['担当者', task.assignee],
-    ['状態', task.status],
-    ['開始日時', task.startAt || '未設定'],
-    ['終了日時', task.endAt || '未設定']
-  ];
-
-  fields.forEach(([label, value], index) => {
-    if (index > 0) details.append(' / ');
-    const field = document.createElement('span');
-    const fieldLabel = document.createElement('strong');
-    fieldLabel.textContent = `${label}: `;
-    const fieldValue = document.createElement('span');
-    fieldValue.textContent = value ?? '';
-    if (label === '内容' && deadlineState === 'near-deadline') {
-      fieldValue.classList.add('task-name-near-deadline');
-    }
-    field.append(fieldLabel, fieldValue);
-    details.append(field);
-  });
-
-  item.append(details);
-  return item;
+  assigneeFilter.value = optionValues.has(selectedAssignee) ? selectedAssignee : '';
 }
 
 function createDeadlineLabel(text, className) {
@@ -184,15 +250,6 @@ function createDeadlineLabel(text, className) {
   label.classList.add('group-deadline-label', className);
   label.textContent = text;
   return label;
-}
-
-function getTaskDeadlineState(task, now = Date.now()) {
-  if (!task.endAt) return '';
-  const endAt = new Date(task.endAt).getTime();
-  if (!Number.isFinite(endAt)) return '';
-  if (now > endAt) return 'overdue';
-  if (endAt - now < DEADLINE_WARNING_WINDOW_MS) return 'near-deadline';
-  return '';
 }
 
 function getTaskPriority(task, now) {
@@ -207,9 +264,7 @@ function getTaskPriority(task, now) {
 }
 
 function refreshGroups() {
-  loadGroups().catch((error) => {
-    groupError.textContent = error.message;
-  });
+  loadGroups().catch(handleLoadError);
 }
 
 function pollHomeTasks() {
@@ -238,10 +293,17 @@ document.addEventListener('visibilitychange', () => {
 });
 
 window.addEventListener('pagehide', stopHomePolling);
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted && document.visibilityState === 'visible') {
+    refreshGroups();
+  }
+  startHomePolling();
+});
 
 createGroupForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   groupError.textContent = '';
+  hasLoadError = false;
   const values = Object.fromEntries(new FormData(createGroupForm));
 
   try {
@@ -249,7 +311,7 @@ createGroupForm.addEventListener('submit', async (event) => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-CSRF-TOKEN': await getGroupCsrfToken()
+        'X-CSRF-TOKEN': await groupCsrfToken()
       },
       body: JSON.stringify(values)
     });
@@ -264,6 +326,7 @@ createGroupForm.addEventListener('submit', async (event) => {
 joinGroupForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   groupError.textContent = '';
+  hasLoadError = false;
   const values = Object.fromEntries(new FormData(joinGroupForm));
   values.joinId = values.joinId.trim().toUpperCase();
 
@@ -272,7 +335,7 @@ joinGroupForm.addEventListener('submit', async (event) => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-CSRF-TOKEN': await getGroupCsrfToken()
+        'X-CSRF-TOKEN': await groupCsrfToken()
       },
       body: JSON.stringify(values)
     });
@@ -289,9 +352,7 @@ joinGroupForm.addEventListener('submit', async (event) => {
 
 [statusFilter, assigneeFilter, deadlineFilter, sortFilter].forEach((filter) => {
   filter.addEventListener('change', () => {
-    loadGroups().catch((error) => {
-      groupError.textContent = error.message;
-    });
+    refreshGroups();
   });
 });
 

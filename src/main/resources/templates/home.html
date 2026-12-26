@@ -6,6 +6,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ホーム | タスク管理</title>
   <style>
+    .task-list {
+      padding-left: 1.25rem;
+    }
+
+    .task-item {
+      padding: 0.25rem 0.5rem;
+    }
+
     .task-name-near-deadline {
       color: #c00;
     }
@@ -13,6 +21,10 @@
     .task-overdue {
       color: #777;
       background-color: #eee;
+    }
+
+    .group-task-count {
+      margin-left: 0.5em;
     }
 
     .group-deadline-label {
@@ -96,7 +108,7 @@
       <ul id="group-list" aria-live="polite" aria-label="所属グループとタスク"></ul>
     </section>
   </main>
-  <script src="/home.js" defer></script>
+  <script type="module" src="/home.js"></script>
 </body>
 
 </html>
