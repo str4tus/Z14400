@@ -161,7 +161,7 @@ public class TaskController {
     }
 
     String status = body == null ? null : body.get("status");
-    if (!List.of("未着手", "進行中", "完了").contains(status)) {
+    if (status == null || !List.of("未着手", "進行中", "完了").contains(status)) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "不正な状態です");
     }
 

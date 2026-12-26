@@ -115,6 +115,38 @@ class TaskStatusUpdateTests {
     assertEquals("未着手", taskMapper.findById(task.getId()).getStatus());
   }
 
+  @Test
+  @WithMockUser(username = "alice")
+  void 状態値がない空のJSONでは更新できない() throws Exception {
+    Group group = createGroup("alice");
+    Task task = createTask(group, "alice", "未着手");
+
+    mockMvc.perform(patch("/api/tasks/" + task.getId() + "/status")
+        .with(csrf())
+        .contentType(MediaType.APPLICATION_JSON)
+        .content("{}"))
+        .andExpect(status().isBadRequest());
+
+    assertEquals("未着手", taskMapper.findById(task.getId()).getStatus());
+  }
+
+  @Test
+  @WithMockUser(username = "alice")
+  void 状態値がnullの場合は更新できない() throws Exception {
+    Group group = createGroup("alice");
+    Task task = createTask(group, "alice", "未着手");
+
+    mockMvc.perform(patch("/api/tasks/" + task.getId() + "/status")
+        .with(csrf())
+        .contentType(MediaType.APPLICATION_JSON)
+        .content("""
+            {"status":null}
+            """))
+        .andExpect(status().isBadRequest());
+
+    assertEquals("未着手", taskMapper.findById(task.getId()).getStatus());
+  }
+
   private Task createTask(Group group, String assignee, String status) {
     Task task = new Task();
     task.setGroupId(group.getId());
