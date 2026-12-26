@@ -92,29 +92,6 @@ public class TaskController {
     return taskMapper.findDistinctAssigneesByUserId(currentUser.getId());
   }
 
-  @GetMapping("/home")
-  public List<Map<String, Object>> homeTasks(
-      @RequestParam(name = "status", required = false) String status,
-      @RequestParam(name = "assignee", required = false) String assignee,
-      @RequestParam(name = "deadlineFilter", required = false) String deadlineFilter,
-      @RequestParam(name = "sort", required = false) String sort,
-      @AuthenticationPrincipal UserDetails userDetails) {
-    if (userDetails == null) {
-      throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
-    }
-    User currentUser = userMapper.findByUsername(userDetails.getUsername());
-    if (currentUser == null) {
-      throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
-    }
-
-    return groupMapper.findGroupsByUserId(currentUser.getId()).stream()
-        .map(group -> Map.<String, Object>of(
-            "groupId", group.getId(),
-            "tasks", filterAndSortTasks(taskMapper.findAllByGroupId(group.getId()),
-                status, assignee, deadlineFilter, sort)))
-        .toList();
-  }
-
   private List<Task> filterAndSortTasks(List<Task> tasks, String status, String assignee,
       String deadlineFilter, String sort) {
     LocalDateTime now = LocalDateTime.now();
