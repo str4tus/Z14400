@@ -104,7 +104,7 @@ class HomeDeadlinePollingTests {
     String sharedViewScript = readResource("classpath:/static/task-item-view.js");
     String template = readResource("classpath:/templates/home.html");
 
-    assertTrue(homeScript.contains("import { createTaskListItem, getTaskDeadlineState } from './task-item-view.js'"));
+    assertTrue(homeScript.contains("import { createTaskListItem, sortTasks } from './task-item-view.js'"));
     assertTrue(homeScript.contains("createTaskListItem(task, { now: deadlineCheckTime })"));
     assertTrue(sharedViewScript.contains("endAt - now < DEADLINE_WARNING_WINDOW_MS"));
     assertTrue(sharedViewScript.contains("nameSpan.classList.add('task-name-near-deadline')"));
@@ -147,6 +147,8 @@ class HomeDeadlinePollingTests {
     assertTrue(script.contains("getCurrentUsername()"));
     assertTrue(script.contains("status === 404 || status === 403"));
     assertTrue(script.contains("loadGroups({ allowResync: false })"));
+    assertTrue(script.contains("[statusFilter, assigneeFilter, deadlineFilter, sortFilter].forEach"));
+    assertFalse(script.contains("sortFilter.value ="));
   }
 
   private Group createGroup(String... usernames) {

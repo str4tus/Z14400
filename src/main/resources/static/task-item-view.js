@@ -17,6 +17,25 @@ export function getTaskDeadlineState(task, now = Date.now()) {
   return '';
 }
 
+export function getTaskPriority(task, now = Date.now()) {
+  switch (getTaskDeadlineState(task, now)) {
+    case 'near-deadline':
+      return 0;
+    case 'overdue':
+      return 1;
+    default:
+      return 2;
+  }
+}
+
+export function sortTasks(tasks, sort = '', now = Date.now()) {
+  const sorted = [...tasks];
+  if (!sort) {
+    sorted.sort((first, second) => getTaskPriority(first, now) - getTaskPriority(second, now));
+  }
+  return sorted;
+}
+
 export function createTaskListItem(task, { now = Date.now(), onEdit, onDelete } = {}) {
   const item = document.createElement('li');
   item.classList.add('task-item');

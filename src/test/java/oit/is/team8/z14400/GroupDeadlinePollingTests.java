@@ -177,6 +177,8 @@ class GroupDeadlinePollingTests {
         .andExpect(content().string(containsString("export const DEADLINE_WARNING_WINDOW_MS")))
         .andExpect(content().string(containsString("export function formatTaskDateTime")))
         .andExpect(content().string(containsString("export function getTaskDeadlineState")))
+        .andExpect(content().string(containsString("export function getTaskPriority")))
+        .andExpect(content().string(containsString("export function sortTasks")))
         .andExpect(content().string(containsString("export function createTaskListItem")))
         .andExpect(content().string(containsString("item.classList.add('task-item')")))
         .andExpect(content().string(containsString("nameSpan.classList.add('task-name')")))

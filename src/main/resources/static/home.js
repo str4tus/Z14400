@@ -1,5 +1,5 @@
 import { fetchAssignees, fetchTasks, getCurrentUsername, groupCsrfToken } from './task-api.js';
-import { createTaskListItem, getTaskDeadlineState } from './task-item-view.js';
+import { createTaskListItem, sortTasks } from './task-item-view.js';
 
 const groupList = document.querySelector('#group-list');
 const groupError = document.querySelector('#group-error');
@@ -216,9 +216,11 @@ function renderExpandedGroupTasks(tasks) {
   expandedGroupIds.forEach((groupId) => {
     const row = groupRows.get(groupId);
     if (!row) return;
-    const groupTasks = [...(tasksByGroupId.get(groupId) || [])]
-      .sort((first, second) =>
-        getTaskPriority(first, deadlineCheckTime) - getTaskPriority(second, deadlineCheckTime));
+    const groupTasks = sortTasks(
+      tasksByGroupId.get(groupId) || [],
+      sortFilter.value,
+      deadlineCheckTime
+    );
 
     if (groupTasks.length === 0) {
       row.taskList.replaceChildren();
@@ -250,17 +252,6 @@ function createDeadlineLabel(text, className) {
   label.classList.add('group-deadline-label', className);
   label.textContent = text;
   return label;
-}
-
-function getTaskPriority(task, now) {
-  switch (getTaskDeadlineState(task, now)) {
-    case 'near-deadline':
-      return 0;
-    case 'overdue':
-      return 1;
-    default:
-      return 2;
-  }
 }
 
 function refreshGroups() {
