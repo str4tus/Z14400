@@ -131,7 +131,8 @@ class HomeDeadlinePollingTests {
   void ホームが表示中だけ3秒間隔で同期しオンデマンド取得と404_403再同期およびpageshow再開を行う() throws IOException {
     String script = readResource("classpath:/static/home.js");
 
-    assertTrue(script.contains("import { fetchAssignees, fetchTasks, getCurrentUsername, groupCsrfToken } from './task-api.js'"));
+    assertTrue(script
+        .contains("import { fetchAssignees, fetchTasks, getCurrentUsername, groupCsrfToken } from './task-api.js'"));
     assertFalse(script.contains("/api/tasks/home"));
     assertTrue(script.contains("const TASK_POLL_INTERVAL_MS = 3000"));
     assertTrue(script.contains("document.visibilityState !== 'visible'"));

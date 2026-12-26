@@ -322,17 +322,17 @@ class TaskCreateListTests {
         .andExpect(status().isMethodNotAllowed());
   }
 
-      @Test
-      @WithMockUser(username = "task-user")
-      void タスク一覧を状態担当者期限で絞り込める() throws Exception {
-      Group group = createGroup("task-user");
-      createTask(group, "条件一致", "alice", "進行中", LocalDateTime.now().plusDays(1));
-      createTask(group, "状態不一致", "alice", "未着手", LocalDateTime.now().plusDays(1));
-      createTask(group, "担当者不一致", "bob", "進行中", LocalDateTime.now().plusDays(1));
-      createTask(group, "期限なし", "alice", "進行中", null);
-      createTask(group, "期限切れ", "alice", "完了", LocalDateTime.now().minusDays(1));
+  @Test
+  @WithMockUser(username = "task-user")
+  void タスク一覧を状態担当者期限で絞り込める() throws Exception {
+    Group group = createGroup("task-user");
+    createTask(group, "条件一致", "alice", "進行中", LocalDateTime.now().plusDays(1));
+    createTask(group, "状態不一致", "alice", "未着手", LocalDateTime.now().plusDays(1));
+    createTask(group, "担当者不一致", "bob", "進行中", LocalDateTime.now().plusDays(1));
+    createTask(group, "期限なし", "alice", "進行中", null);
+    createTask(group, "期限切れ", "alice", "完了", LocalDateTime.now().minusDays(1));
 
-      mockMvc.perform(get("/api/tasks")
+    mockMvc.perform(get("/api/tasks")
         .param("groupId", group.getId().toString())
         .param("status", "進行中")
         .param("assignee", "alice")
@@ -341,31 +341,31 @@ class TaskCreateListTests {
         .andExpect(jsonPath("$", hasSize(1)))
         .andExpect(jsonPath("$[0].content", is("条件一致")));
 
-      mockMvc.perform(get("/api/tasks")
+    mockMvc.perform(get("/api/tasks")
         .param("groupId", group.getId().toString())
         .param("deadlineFilter", "noDeadline"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$", hasSize(1)))
         .andExpect(jsonPath("$[0].content", is("期限なし")));
 
-      mockMvc.perform(get("/api/tasks")
+    mockMvc.perform(get("/api/tasks")
         .param("groupId", group.getId().toString())
         .param("deadlineFilter", "overdue"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$", hasSize(1)))
         .andExpect(jsonPath("$[0].content", is("期限切れ")));
-      }
+  }
 
-      @Test
-      @WithMockUser(username = "task-user")
-      void タスク一覧を期限順に並び替えて期限なしを末尾にする() throws Exception {
-      Group group = createGroup("task-user");
-      createTask(group, "登録順1", "task-user", "未着手", LocalDateTime.now().plusDays(10));
-      createTask(group, "期限なし", "task-user", "未着手", null);
-      createTask(group, "期限近い", "task-user", "未着手", LocalDateTime.now().plusDays(2));
-      createTask(group, "期限中", "task-user", "未着手", LocalDateTime.now().plusDays(5));
+  @Test
+  @WithMockUser(username = "task-user")
+  void タスク一覧を期限順に並び替えて期限なしを末尾にする() throws Exception {
+    Group group = createGroup("task-user");
+    createTask(group, "登録順1", "task-user", "未着手", LocalDateTime.now().plusDays(10));
+    createTask(group, "期限なし", "task-user", "未着手", null);
+    createTask(group, "期限近い", "task-user", "未着手", LocalDateTime.now().plusDays(2));
+    createTask(group, "期限中", "task-user", "未着手", LocalDateTime.now().plusDays(5));
 
-      mockMvc.perform(get("/api/tasks")
+    mockMvc.perform(get("/api/tasks")
         .param("groupId", group.getId().toString())
         .param("sort", "order"))
         .andExpect(status().isOk())
@@ -374,7 +374,7 @@ class TaskCreateListTests {
         .andExpect(jsonPath("$[2].content", is("期限近い")))
         .andExpect(jsonPath("$[3].content", is("期限中")));
 
-      mockMvc.perform(get("/api/tasks")
+    mockMvc.perform(get("/api/tasks")
         .param("groupId", group.getId().toString())
         .param("sort", "endAtAsc"))
         .andExpect(status().isOk())
@@ -383,7 +383,7 @@ class TaskCreateListTests {
         .andExpect(jsonPath("$[2].content", is("登録順1")))
         .andExpect(jsonPath("$[3].content", is("期限なし")));
 
-      mockMvc.perform(get("/api/tasks")
+    mockMvc.perform(get("/api/tasks")
         .param("groupId", group.getId().toString())
         .param("sort", "endAtDesc"))
         .andExpect(status().isOk())
@@ -391,7 +391,7 @@ class TaskCreateListTests {
         .andExpect(jsonPath("$[1].content", is("期限中")))
         .andExpect(jsonPath("$[2].content", is("期限近い")))
         .andExpect(jsonPath("$[3].content", is("期限なし")));
-      }
+  }
 
   @Test
   @WithMockUser(username = "task-user")
