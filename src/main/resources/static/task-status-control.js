@@ -1,8 +1,8 @@
 const TASK_STATUSES = ['未着手', '進行中', '完了'];
-const TASK_STATUS_SYMBOLS = {
-  未着手: '',
-  進行中: '-',
-  完了: '☑'
+const TASK_STATUS_PROPERTIES = {
+  未着手: { checked: false, indeterminate: false },
+  進行中: { checked: false, indeterminate: true },
+  完了: { checked: true, indeterminate: false }
 };
 
 export function getNextTaskStatus(status) {
@@ -12,17 +12,22 @@ export function getNextTaskStatus(status) {
 }
 
 export function createTaskStatusControl(task, { canChangeStatus = false, onStatusChange } = {}) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.classList.add('task-status-control');
-  button.textContent = TASK_STATUS_SYMBOLS[task.status] ?? '';
-  button.setAttribute('aria-label', `状態: ${task.status}`);
+  const checkbox = document.createElement('input');
+  checkbox.type = 'checkbox';
+  checkbox.classList.add('task-status-control');
+  const statusProperties = TASK_STATUS_PROPERTIES[task.status];
+  checkbox.checked = statusProperties?.checked ?? false;
+  checkbox.indeterminate = statusProperties?.indeterminate ?? false;
+  checkbox.setAttribute('aria-label', `${task.content}の状態: ${task.status}`);
 
   const nextStatus = getNextTaskStatus(task.status);
-  button.disabled = !canChangeStatus || typeof onStatusChange !== 'function' || nextStatus === null;
-  if (!button.disabled) {
-    button.addEventListener('click', () => onStatusChange(nextStatus, task));
+  checkbox.disabled = !canChangeStatus || typeof onStatusChange !== 'function' || nextStatus === null;
+  if (!checkbox.disabled) {
+    checkbox.addEventListener('click', (event) => {
+      event.preventDefault();
+      onStatusChange(nextStatus, task);
+    });
   }
 
-  return button;
+  return checkbox;
 }

@@ -29,22 +29,26 @@ class TaskStatusControlTests {
   private ResourceLoader resourceLoader;
 
   @Test
-  void 状態記号は未着手進行中完了の順で定義される() throws IOException {
+  void チェックボックスのcheckedとindeterminateで3状態を表す() throws IOException {
     String script = readResource("classpath:/static/task-status-control.js");
 
     assertTrue(script.contains("const TASK_STATUSES = ['未着手', '進行中', '完了']"));
-    assertTrue(script.contains("未着手: ''"));
-    assertTrue(script.contains("進行中: '-'"));
-    assertTrue(script.contains("完了: '☑'"));
+    assertTrue(script.contains("未着手: { checked: false, indeterminate: false }"));
+    assertTrue(script.contains("進行中: { checked: false, indeterminate: true }"));
+    assertTrue(script.contains("完了: { checked: true, indeterminate: false }"));
+    assertTrue(script.contains("document.createElement('input')"));
+    assertTrue(script.contains("checkbox.type = 'checkbox'"));
+    assertTrue(script.contains("checkbox.checked = statusProperties?.checked ?? false"));
+    assertTrue(script.contains("checkbox.indeterminate = statusProperties?.indeterminate ?? false"));
     assertTrue(script.contains("return TASK_STATUSES[(currentIndex + 1) % TASK_STATUSES.length]"));
   }
 
   @Test
-  void 有効な操作は次の状態と対象タスクをコールバックへ渡す() throws IOException {
+  void クリックは標準切替を抑止し次状態をコールバックへ渡す() throws IOException {
     String script = readResource("classpath:/static/task-status-control.js");
 
     assertTrue(script.contains("const nextStatus = getNextTaskStatus(task.status)"));
-    assertTrue(script.contains("button.addEventListener('click', () => onStatusChange(nextStatus, task))"));
+    assertTrue(script.contains("checkbox.addEventListener('click', (event) => {\n      event.preventDefault();\n      onStatusChange(nextStatus, task);"));
   }
 
   @Test
@@ -52,9 +56,9 @@ class TaskStatusControlTests {
     String script = readResource("classpath:/static/task-status-control.js");
 
     assertTrue(script.contains(
-        "button.disabled = !canChangeStatus || typeof onStatusChange !== 'function' || nextStatus === null"));
-    assertTrue(script.contains("if (!button.disabled)"));
-    assertTrue(script.contains("button.setAttribute('aria-label', `状態: ${task.status}`)"));
+      "checkbox.disabled = !canChangeStatus || typeof onStatusChange !== 'function' || nextStatus === null"));
+    assertTrue(script.contains("if (!checkbox.disabled)"));
+    assertTrue(script.contains("checkbox.setAttribute('aria-label', `${task.content}の状態: ${task.status}`)"));
   }
 
   @Test
