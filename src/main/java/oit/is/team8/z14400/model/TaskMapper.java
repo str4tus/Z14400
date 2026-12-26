@@ -74,4 +74,7 @@ public interface TaskMapper {
 
   @Delete("DELETE FROM tasks WHERE group_id = #{groupId}")
   int deleteByGroupId(@Param("groupId") Long groupId);
+
+  @Update("UPDATE tasks SET status = #{status} WHERE id = #{id}")
+  int updateStatus(@Param("id") Long id, @Param("status") String status);
 }
