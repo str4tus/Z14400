@@ -1,3 +1,5 @@
+import { createTaskStatusControl } from './task-status-control.js';
+
 export const DEADLINE_WARNING_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 export function formatTaskDateTime(task) {
@@ -36,7 +38,10 @@ export function sortTasks(tasks, sort = '', now = Date.now()) {
   return sorted;
 }
 
-export function createTaskListItem(task, { now = Date.now(), onEdit, onDelete } = {}) {
+export function createTaskListItem(
+  task,
+  { now = Date.now(), onEdit, onDelete, canChangeStatus = false, onStatusChange } = {}
+) {
   const item = document.createElement('li');
   item.classList.add('task-item');
   const deadlineState = getTaskDeadlineState(task, now);
@@ -53,7 +58,11 @@ export function createTaskListItem(task, { now = Date.now(), onEdit, onDelete } 
 
   const metaSpan = document.createElement('span');
   metaSpan.classList.add('task-meta');
-  metaSpan.textContent = ` / 担当者: ${task.assignee} / 状態: ${task.status} / ${formatTaskDateTime(task)}`;
+  metaSpan.textContent = ` / 担当者: ${task.assignee} / 状態: `;
+  metaSpan.append(
+    createTaskStatusControl(task, { canChangeStatus, onStatusChange }),
+    ` / ${formatTaskDateTime(task)}`
+  );
 
   item.append(nameSpan, metaSpan);
 
