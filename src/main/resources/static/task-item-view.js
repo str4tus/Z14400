@@ -38,6 +38,11 @@ export function sortTasks(tasks, sort = '', now = Date.now()) {
   return sorted;
 }
 
+export function filterMyOpenTasks(tasks, username, onlyMyOpen = false) {
+  if (!onlyMyOpen) return [...tasks];
+  return tasks.filter((task) => task.assignee === username && task.status !== '完了');
+}
+
 export function createTaskListItem(
   task,
   { now = Date.now(), onEdit, onDelete, canChangeStatus = false, onStatusChange } = {}
