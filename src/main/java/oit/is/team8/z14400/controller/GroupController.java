@@ -22,6 +22,8 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 import oit.is.team8.z14400.model.Group;
+import oit.is.team8.z14400.model.GroupActivityLog;
+import oit.is.team8.z14400.model.GroupActivityLogMapper;
 import oit.is.team8.z14400.model.GroupMapper;
 import oit.is.team8.z14400.model.User;
 import oit.is.team8.z14400.model.UserMapper;
@@ -34,11 +36,14 @@ public class GroupController {
   private final GroupMapper groupMapper;
   private final UserMapper userMapper;
   private final TaskMapper taskMapper;
+  private final GroupActivityLogMapper groupActivityLogMapper;
 
-  public GroupController(GroupMapper groupMapper, UserMapper userMapper, TaskMapper taskMapper) {
+  public GroupController(GroupMapper groupMapper, UserMapper userMapper, TaskMapper taskMapper,
+      GroupActivityLogMapper groupActivityLogMapper) {
     this.groupMapper = groupMapper;
     this.userMapper = userMapper;
     this.taskMapper = taskMapper;
+    this.groupActivityLogMapper = groupActivityLogMapper;
   }
 
   @GetMapping("/csrf")
@@ -74,6 +79,7 @@ public class GroupController {
   }
 
   @PostMapping("/join")
+  @Transactional
   public Group join(@RequestBody Map<String, String> body,
       @AuthenticationPrincipal UserDetails userDetails) {
     User user = requireUser(userDetails);
@@ -91,6 +97,8 @@ public class GroupController {
       throw new ResponseStatusException(HttpStatus.CONFLICT, "すでに参加済みです");
     }
     groupMapper.insertMembership(group.getId(), user.getId());
+    groupActivityLogMapper.insert(createActivityLog(
+        group, user, "JOIN", "USER", user, null, "MEMBER", null));
     return group;
   }
 
@@ -160,6 +168,8 @@ public class GroupController {
     }
 
     groupMapper.deleteMembership(group.getId(), user.getId());
+    groupActivityLogMapper.insert(createActivityLog(
+        group, user, "LEAVE", "USER", user, "MEMBER", null, null));
   }
 
   @PutMapping("/{id}/admin")
@@ -191,6 +201,11 @@ public class GroupController {
             "譲渡先ユーザーはグループに所属していません"));
 
     groupMapper.updateAdminUserId(group.getId(), targetMember.getId());
+    String detailsJson = "{\"oldAdminUserId\":" + user.getId()
+        + ",\"newAdminUserId\":" + targetMember.getId() + "}";
+    groupActivityLogMapper.insert(createActivityLog(
+        group, user, "TRANSFER_ADMIN", "USER", targetMember,
+        user.getUsername(), targetMember.getUsername(), detailsJson));
 
     return Map.of(
         "groupId", group.getId(),
@@ -228,5 +243,22 @@ public class GroupController {
       throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
     }
     return user;
+  }
+
+  private GroupActivityLog createActivityLog(Group group, User operator, String actionType,
+      String targetType, User targetUser, String beforeValue, String afterValue,
+      String detailsJson) {
+    GroupActivityLog log = new GroupActivityLog();
+    log.setGroupId(group.getId());
+    log.setOperatedAt(LocalDateTime.now());
+    log.setOperatorName(operator.getUsername());
+    log.setActionType(actionType);
+    log.setTargetType(targetType);
+    log.setTargetIdentifier(targetUser.getId().toString());
+    log.setTargetDisplayName(targetUser.getUsername());
+    log.setBeforeValue(beforeValue);
+    log.setAfterValue(afterValue);
+    log.setDetailsJson(detailsJson);
+    return log;
   }
 }
