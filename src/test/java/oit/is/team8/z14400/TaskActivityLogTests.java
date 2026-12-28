@@ -160,8 +160,34 @@ class TaskActivityLogTests {
 
   @Test
   @WithMockUser(username = "task-log-member")
+  void 長文タスクでも表示名を255文字以内に切り詰めて作成ログを保存する() throws Exception {
+    Group group = createGroup("task-log-member");
+    String content = "あ".repeat(500);
+
+    mockMvc.perform(post("/api/tasks")
+        .with(csrf())
+        .contentType(MediaType.APPLICATION_JSON)
+        .content("""
+            {
+              "groupId": %d,
+              "content": "%s",
+              "assignee": "task-log-member",
+              "status": "未着手",
+              "startAt": "2026-12-28T09:00:00",
+              "endAt": "2026-12-28T10:00:00"
+            }
+            """.formatted(group.getId(), content)))
+        .andExpect(status().isCreated());
+
+    List<GroupActivityLog> logs = logMapper.findAllByGroupId(group.getId());
+    assertThat(logs).hasSize(1);
+    assertThat(logs.get(0).getTargetDisplayName()).hasSize(255);
+  }
+
+  @Test
+  @WithMockUser(username = "task-log-member")
   void 入力エラーと権限エラーではタスク操作ログを保存しない() throws Exception {
-    Group group = createGroup("task-log-member", "task-log-other");
+    Group group = createGroup("task-log-other", "task-log-member");
     Task task = createTask(group, "task-log-other", "権限ログ対象", "未着手");
 
     mockMvc.perform(post("/api/tasks")
@@ -182,8 +208,11 @@ class TaskActivityLogTests {
     mockMvc.perform(patch("/api/tasks/" + task.getId() + "/status")
         .with(csrf())
         .contentType(MediaType.APPLICATION_JSON)
-        .content("{\"status\":\"保留\"}"))
-        .andExpect(status().isBadRequest());
+        .content("{\"status\":\"進行中\"}"))
+        .andExpect(status().isForbidden());
+
+    mockMvc.perform(delete("/api/tasks/" + task.getId()).with(csrf()))
+        .andExpect(status().isForbidden());
 
     assertThat(logMapper.findAllByGroupId(group.getId())).isEmpty();
   }

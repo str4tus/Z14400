@@ -257,21 +257,21 @@ public class TaskController {
   }
 
   private void recordTaskChanges(Task before, Task after, User currentUser) {
-    recordTaskChange(before, after, currentUser, "content", before.getContent(), after.getContent());
-    recordTaskChange(before, after, currentUser, "assignee", before.getAssignee(), after.getAssignee());
-    recordTaskChange(before, after, currentUser, "status", before.getStatus(), after.getStatus());
-    recordTaskChange(before, after, currentUser, "startAt",
+    Group group = groupMapper.findById(after.getGroupId());
+    recordTaskChange(group, after, currentUser, "content", before.getContent(), after.getContent());
+    recordTaskChange(group, after, currentUser, "assignee", before.getAssignee(), after.getAssignee());
+    recordTaskChange(group, after, currentUser, "status", before.getStatus(), after.getStatus());
+    recordTaskChange(group, after, currentUser, "startAt",
         formatDateTime(before.getStartAt()), formatDateTime(after.getStartAt()));
-    recordTaskChange(before, after, currentUser, "endAt",
+    recordTaskChange(group, after, currentUser, "endAt",
         formatDateTime(before.getEndAt()), formatDateTime(after.getEndAt()));
   }
 
-  private void recordTaskChange(Task before, Task after, User currentUser, String field,
+  private void recordTaskChange(Group group, Task after, User currentUser, String field,
       String beforeValue, String afterValue) {
     if (Objects.equals(beforeValue, afterValue)) {
       return;
     }
-    Group group = groupMapper.findById(after.getGroupId());
     groupActivityLogMapper.insert(createTaskActivityLog(group, currentUser,
         "UPDATE", after, beforeValue, afterValue,
         "{\"field\":\"" + escapeJson(field) + "\"}"));
@@ -286,19 +286,30 @@ public class TaskController {
     log.setActionType(actionType);
     log.setTargetType("TASK");
     log.setTargetIdentifier(task.getId().toString());
-    log.setTargetDisplayName(task.getContent());
+    log.setTargetDisplayName(truncateDisplayName(task.getContent()));
     log.setBeforeValue(beforeValue);
     log.setAfterValue(afterValue);
     log.setDetailsJson(detailsJson);
     return log;
   }
 
+  private String truncateDisplayName(String content) {
+    if (content == null) {
+      return null;
+    }
+    return content.length() <= 255 ? content : content.substring(0, 255);
+  }
+
   private String taskDetailsJson(Task task) {
-    return "{\"content\":\"" + escapeJson(task.getContent())
-        + "\",\"assignee\":\"" + escapeJson(task.getAssignee())
-        + "\",\"status\":\"" + escapeJson(task.getStatus())
-        + "\",\"startAt\":\"" + formatDateTime(task.getStartAt())
-        + "\",\"endAt\":\"" + formatDateTime(task.getEndAt()) + "\"}";
+    return "{\"content\":" + jsonStringValue(task.getContent())
+        + ",\"assignee\":" + jsonStringValue(task.getAssignee())
+        + ",\"status\":" + jsonStringValue(task.getStatus())
+        + ",\"startAt\":" + jsonStringValue(formatDateTime(task.getStartAt()))
+        + ",\"endAt\":" + jsonStringValue(formatDateTime(task.getEndAt())) + "}";
+  }
+
+  private String jsonStringValue(String value) {
+    return value == null ? "null" : "\"" + escapeJson(value) + "\"";
   }
 
   private String formatDateTime(LocalDateTime value) {
