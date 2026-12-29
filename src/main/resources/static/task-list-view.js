@@ -1,5 +1,7 @@
 import { fetchTasks, getCurrentUsername, redirectForGroupAccessError } from './task-api.js';
+import { updateTaskStatus } from './task-api.js';
 import { createTaskListItem } from './task-item-view.js';
+import { getNextTaskStatus } from './task-status-control.js';
 
 const taskList = document.querySelector('#task-list');
 const formError = document.querySelector('#form-error');
@@ -31,11 +33,30 @@ export function createTaskListView({ groupId, onEdit, onDelete }) {
   let taskLoadSequence = 0;
   let pollTimer = null;
 
-  function renderTasks(tasks) {
+  function renderTasks(tasks, username) {
     const now = Date.now();
     taskList.replaceChildren();
     tasks.forEach((task) => {
-      taskList.append(createTaskListItem(task, { now, onEdit, onDelete }));
+      const item = createTaskListItem(task, { now, onEdit, onDelete });
+      const statusControl = item.querySelector('.task-status-control');
+      const nextStatus = getNextTaskStatus(task.status);
+      if (statusControl && task.assignee === username && nextStatus) {
+        statusControl.disabled = false;
+        statusControl.addEventListener('click', (event) => {
+          event.preventDefault();
+          (async () => {
+            try {
+              await updateTaskStatus(task.id, nextStatus);
+              formError.textContent = '';
+              refresh();
+            } catch (error) {
+              formError.textContent = error.message;
+              refresh();
+            }
+          })();
+        });
+      }
+      taskList.append(item);
     });
   }
 
@@ -76,7 +97,7 @@ export function createTaskListView({ groupId, onEdit, onDelete }) {
       }
       if (requestSequence !== taskLoadSequence) return;
     }
-    if (requestSequence === taskLoadSequence) renderTasks(tasks);
+    if (requestSequence === taskLoadSequence) renderTasks(tasks, username);
   }
 
   function refresh() {

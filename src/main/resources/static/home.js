@@ -1,4 +1,7 @@
 import { fetchAssignees, fetchTasks, getCurrentUsername, groupCsrfToken } from './task-api.js';
+import { updateTaskStatus } from './task-api.js';
+import { getNextTaskStatus } from './task-status-control.js';
+
 import { createTaskListItem, sortTasks } from './task-item-view.js';
 
 const groupList = document.querySelector('#group-list');
@@ -15,17 +18,22 @@ const groupRows = new Map();
 let groupLoadSequence = 0;
 let taskLoadSequence = 0;
 let homePollTimer = null;
-let hasLoadError = false;
+const errorMessages = { taskStatus: '', group: '', load: '' };
+let currentUsername = null;
+
+// 定期同期では取得エラーだけを消し、操作に失敗したことを読み取れるようにする。
+function updateErrorMessages(changes) {
+  Object.assign(errorMessages, changes);
+  const message = Object.values(errorMessages).filter(Boolean).join(' ');
+  if (groupError.textContent !== message) groupError.textContent = message;
+}
 
 function clearLoadError() {
-  if (!hasLoadError) return;
-  groupError.textContent = '';
-  hasLoadError = false;
+  updateErrorMessages({ load: '' });
 }
 
 function handleLoadError(error) {
-  hasLoadError = true;
-  groupError.textContent = error.message;
+  updateErrorMessages({ load: error.message });
 }
 
 function isGroupAccessError(error) {
@@ -52,6 +60,8 @@ async function loadGroups({ allowResync = true } = {}) {
   if (!groupsResponse.ok) throw new Error('グループ一覧を取得できませんでした');
 
   const groups = await groupsResponse.json();
+  currentUsername = username;
+
   if (sequence !== groupLoadSequence) return;
 
   updateAssigneeOptions(assignees, username);
@@ -61,10 +71,10 @@ async function loadGroups({ allowResync = true } = {}) {
     clearLoadError();
     return;
   }
-  await loadExpandedTasks({ allowResync });
+  await loadExpandedTasks({ allowResync, username });
 }
 
-async function loadExpandedTasks({ allowResync = true } = {}) {
+async function loadExpandedTasks({ allowResync = true, username = null } = {}) {
   const targetGroupIds = [...expandedGroupIds].filter((groupId) => groupRows.has(groupId));
   if (targetGroupIds.length === 0) {
     clearLoadError();
@@ -72,6 +82,11 @@ async function loadExpandedTasks({ allowResync = true } = {}) {
   }
 
   const sequence = ++taskLoadSequence;
+  if (!username) {
+    username = await getCurrentUsername();
+  }
+  currentUsername = username;
+
   try {
     const tasks = await fetchTasks(targetGroupIds, getTaskFilters());
     if (sequence !== taskLoadSequence) return;
@@ -202,6 +217,18 @@ function updateGroupSummary(summaryContainer, group) {
   summaryContainer.replaceChildren(...labels);
 }
 
+async function changeTaskStatus(task, nextStatus) {
+  try {
+    await updateTaskStatus(task.id, nextStatus);
+  } catch (error) {
+    updateErrorMessages({ taskStatus: error.message });
+    await loadGroups({ allowResync: false }).catch(handleLoadError);
+    return;
+  }
+  updateErrorMessages({ taskStatus: '' });
+  refreshGroups();
+}
+
 function renderExpandedGroupTasks(tasks) {
   const deadlineCheckTime = Date.now();
   const tasksByGroupId = new Map();
@@ -230,7 +257,19 @@ function renderExpandedGroupTasks(tasks) {
       row.emptyMessage.hidden = true;
       row.taskList.hidden = false;
       row.taskList.replaceChildren(
-        ...groupTasks.map((task) => createTaskListItem(task, { now: deadlineCheckTime }))
+        ...groupTasks.map((task) => {
+          const item = createTaskListItem(task, { now: deadlineCheckTime });
+          const statusControl = item.querySelector('.task-status-control');
+          const nextStatus = getNextTaskStatus(task.status);
+          if (statusControl && task.assignee === currentUsername && nextStatus) {
+            statusControl.disabled = false;
+            statusControl.addEventListener('click', (event) => {
+              event.preventDefault();
+              changeTaskStatus(task, nextStatus);
+            });
+          }
+          return item;
+        })
       );
     }
   });
@@ -293,8 +332,7 @@ window.addEventListener('pageshow', (event) => {
 
 createGroupForm.addEventListener('submit', async (event) => {
   event.preventDefault();
-  groupError.textContent = '';
-  hasLoadError = false;
+  updateErrorMessages({ group: '', load: '' });
   const values = Object.fromEntries(new FormData(createGroupForm));
 
   try {
@@ -310,14 +348,13 @@ createGroupForm.addEventListener('submit', async (event) => {
     createGroupForm.reset();
     await loadGroups();
   } catch (error) {
-    groupError.textContent = error.message;
+    updateErrorMessages({ group: error.message });
   }
 });
 
 joinGroupForm.addEventListener('submit', async (event) => {
   event.preventDefault();
-  groupError.textContent = '';
-  hasLoadError = false;
+  updateErrorMessages({ group: '', load: '' });
   const values = Object.fromEntries(new FormData(joinGroupForm));
   values.joinId = values.joinId.trim().toUpperCase();
 
@@ -337,7 +374,7 @@ joinGroupForm.addEventListener('submit', async (event) => {
     joinGroupForm.reset();
     await loadGroups();
   } catch (error) {
-    groupError.textContent = error.message;
+    updateErrorMessages({ group: error.message });
   }
 });
 

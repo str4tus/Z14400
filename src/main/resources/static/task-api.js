@@ -66,3 +66,21 @@ export async function fetchAssignees() {
   }
   return response.json();
 }
+
+export async function updateTaskStatus(taskId, status) {
+  const response = await fetch(`/api/tasks/${encodeURIComponent(taskId)}/status`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF-TOKEN': await csrfToken()
+    },
+    body: JSON.stringify({ status })
+  });
+  if (!response.ok) {
+    if (response.status === 403) throw new Error('担当者本人だけが状態を変更できます');
+    if (response.status === 400) throw new Error('不正なタスク状態です');
+    if (response.status === 404) throw new Error('タスクが見つかりませんでした');
+    throw new Error('タスクの状態変更に失敗しました');
+  }
+  return response.json();
+}
