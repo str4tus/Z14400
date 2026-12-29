@@ -1,7 +1,6 @@
 import { fetchTasks, getCurrentUsername, redirectForGroupAccessError } from './task-api.js';
-import { updateTaskStatus } from './task-api.js';
+import { createTaskStatusHandler } from './task-api.js';
 import { createTaskListItem } from './task-item-view.js';
-import { getNextTaskStatus } from './task-status-control.js';
 import { filterMyOpenTasks } from './task-item-view.js';
 
 const taskList = document.querySelector('#task-list');
@@ -35,30 +34,18 @@ export function createTaskListView({ groupId, onEdit, onDelete }) {
   let taskLoadSequence = 0;
   let pollTimer = null;
 
+  const onStatusChange = createTaskStatusHandler((error) => {
+    formError.textContent = error?.message ?? '';
+    return refresh();
+  });
+
   function renderTasks(tasks, username) {
     const now = Date.now();
     taskList.replaceChildren();
     filterMyOpenTasks(tasks, username, onlyMyOpenFilter.checked).forEach((task) => {
-      const item = createTaskListItem(task, { now, onEdit, onDelete });
-      const statusControl = item.querySelector('.task-status-control');
-      const nextStatus = getNextTaskStatus(task.status);
-      if (statusControl && task.assignee === username && nextStatus) {
-        statusControl.disabled = false;
-        statusControl.addEventListener('click', (event) => {
-          event.preventDefault();
-          (async () => {
-            try {
-              await updateTaskStatus(task.id, nextStatus);
-              formError.textContent = '';
-              refresh();
-            } catch (error) {
-              formError.textContent = error.message;
-              refresh();
-            }
-          })();
-        });
-      }
-      taskList.append(item);
+      taskList.append(task.assignee === username
+        ? createTaskListItem(task, { now, onEdit, onDelete, canChangeStatus: true, onStatusChange })
+        : createTaskListItem(task, { now, onEdit, onDelete }));
     });
   }
 
@@ -103,7 +90,7 @@ export function createTaskListView({ groupId, onEdit, onDelete }) {
   }
 
   function refresh() {
-    loadTasks().catch((error) => {
+    return loadTasks().catch((error) => {
       formError.textContent = error.message;
     });
   }

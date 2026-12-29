@@ -1,7 +1,5 @@
 import { fetchAssignees, fetchTasks, getCurrentUsername, groupCsrfToken } from './task-api.js';
-import { updateTaskStatus } from './task-api.js';
-import { getNextTaskStatus } from './task-status-control.js';
-
+import { createTaskStatusHandler } from './task-api.js';
 import { createTaskListItem, sortTasks } from './task-item-view.js';
 import { filterMyOpenTasks } from './task-item-view.js';
 
@@ -23,7 +21,7 @@ let homePollTimer = null;
 const errorMessages = { taskStatus: '', group: '', load: '' };
 let currentUsername = null;
 
-// 定期同期では取得エラーだけを消し、操作に失敗したことを読み取れるようにする。
+// 状態変更エラーは次の状態変更が成功するまで保持し、定期同期では取得エラーだけを消す。
 function updateErrorMessages(changes) {
   Object.assign(errorMessages, changes);
   const message = Object.values(errorMessages).filter(Boolean).join(' ');
@@ -217,17 +215,10 @@ function updateGroupSummary(summaryContainer, group) {
   summaryContainer.replaceChildren(...labels);
 }
 
-async function changeTaskStatus(task, nextStatus) {
-  try {
-    await updateTaskStatus(task.id, nextStatus);
-  } catch (error) {
-    updateErrorMessages({ taskStatus: error.message });
-    await loadGroups({ allowResync: false }).catch(handleLoadError);
-    return;
-  }
-  updateErrorMessages({ taskStatus: '' });
-  refreshGroups();
-}
+const onStatusChange = createTaskStatusHandler((error) => {
+  updateErrorMessages({ taskStatus: error?.message ?? '' });
+  return loadGroups({ allowResync: !error }).catch(handleLoadError);
+});
 
 function renderExpandedGroupTasks(tasks) {
   const deadlineCheckTime = Date.now();
@@ -257,19 +248,9 @@ function renderExpandedGroupTasks(tasks) {
       row.emptyMessage.hidden = true;
       row.taskList.hidden = false;
       row.taskList.replaceChildren(
-        ...groupTasks.map((task) => {
-          const item = createTaskListItem(task, { now: deadlineCheckTime });
-          const statusControl = item.querySelector('.task-status-control');
-          const nextStatus = getNextTaskStatus(task.status);
-          if (statusControl && task.assignee === currentUsername && nextStatus) {
-            statusControl.disabled = false;
-            statusControl.addEventListener('click', (event) => {
-              event.preventDefault();
-              changeTaskStatus(task, nextStatus);
-            });
-          }
-          return item;
-        })
+        ...groupTasks.map((task) => task.assignee === currentUsername
+          ? createTaskListItem(task, { now: deadlineCheckTime, canChangeStatus: true, onStatusChange })
+          : createTaskListItem(task, { now: deadlineCheckTime }))
       );
     }
   });

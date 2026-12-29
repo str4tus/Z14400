@@ -84,3 +84,15 @@ export async function updateTaskStatus(taskId, status) {
   }
   return response.json();
 }
+
+// 行が定期同期で作り直されても、更新と再取得が終わるまで同じタスクの再送を防ぐ。
+export function createTaskStatusHandler(onResult) {
+  const pendingTaskIds = new Set();
+  return (nextStatus, task) => {
+    if (pendingTaskIds.has(task.id)) return;
+    pendingTaskIds.add(task.id);
+    return updateTaskStatus(task.id, nextStatus)
+      .then(() => onResult(null), (error) => onResult(error))
+      .finally(() => pendingTaskIds.delete(task.id));
+  };
+}

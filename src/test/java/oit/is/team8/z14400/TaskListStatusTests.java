@@ -30,39 +30,48 @@ class TaskListStatusTests {
   }
 
   @Test
-  void グループ画面は担当者本人だけ操作可能にし成功時に再取得する() throws IOException {
-    String script = readResource("classpath:/static/task-list-view.js");
+  void 両画面は担当者の行だけ共通部品に状態変更処理を渡す() throws IOException {
+    String group = readResource("classpath:/static/task-list-view.js");
+    String home = readResource("classpath:/static/home.js");
 
-    assertTrue(script.contains("task.assignee === username"));
-    assertTrue(script.contains("await updateTaskStatus(task.id, nextStatus)"));
-    assertTrue(script.contains("formError.textContent = ''"));
-    assertTrue(script.contains("refresh()"));
+    assertThat(group).containsSubsequence("task.assignee === username",
+        "canChangeStatus: true, onStatusChange", ": createTaskListItem(task, { now, onEdit, onDelete })");
+    assertThat(home).containsSubsequence("task.assignee === currentUsername",
+        "canChangeStatus: true, onStatusChange", ": createTaskListItem(task, { now: deadlineCheckTime })");
+    for (String script : new String[] { group, home }) {
+      assertThat(script).contains("const onStatusChange = createTaskStatusHandler(")
+          .doesNotContain("querySelector('.task-status-control')", "getNextTaskStatus(");
+    }
   }
 
   @Test
-  void ホーム画面は担当者判定とサマリー再同期を設定する() throws IOException {
-    String script = readResource("classpath:/static/home.js");
+  void 状態変更中は同じタスクの二重送信を防ぎ再取得後に再操作できる() throws IOException {
+    String script = readResource("classpath:/static/task-api.js");
 
-    assertTrue(script.contains("task.assignee === currentUsername"));
     assertThat(script).containsSubsequence(
-        "await updateTaskStatus(task.id, nextStatus)",
-        "refreshGroups();",
-        "function refreshGroups()",
-        "loadGroups().catch(handleLoadError)");
+        "const pendingTaskIds = new Set()",
+        "return (nextStatus, task) =>",
+        "if (pendingTaskIds.has(task.id)) return",
+        "pendingTaskIds.add(task.id)",
+        "updateTaskStatus(task.id, nextStatus)",
+        ".then(() => onResult(null), (error) => onResult(error))",
+        ".finally(() => pendingTaskIds.delete(task.id))");
   }
 
   @Test
-  void API失敗時はエラー通知とサーバー状態への再同期を行う() throws IOException {
+  void 状態変更の成否に応じてエラーを表示または解除し両画面の一覧とサマリーを再取得する() throws IOException {
     String groupScript = readResource("classpath:/static/task-list-view.js");
     String homeScript = readResource("classpath:/static/home.js");
 
-    assertTrue(groupScript.contains("formError.textContent = error.message"));
-    assertTrue(groupScript.contains("refresh()"));
+    assertThat(groupScript).containsSubsequence(
+        "createTaskStatusHandler((error) =>",
+        "formError.textContent = error?.message ?? ''",
+        "return refresh()",
+        "return loadTasks().catch(");
     assertThat(homeScript).containsSubsequence(
-        "await updateTaskStatus(task.id, nextStatus)",
-        "catch (error)",
-        "updateErrorMessages({ taskStatus: error.message })",
-        "await loadGroups({ allowResync: false }).catch(handleLoadError)");
+        "createTaskStatusHandler((error) =>",
+        "updateErrorMessages({ taskStatus: error?.message ?? '' })",
+        "return loadGroups({ allowResync: !error }).catch(handleLoadError)");
   }
 
   @Test
@@ -82,13 +91,9 @@ class TaskListStatusTests {
     String homeScript = readResource("classpath:/static/home.js");
 
     assertThat(homeScript)
-        .containsOnlyOnce("updateErrorMessages({ taskStatus: '' })")
-        .containsSubsequence(
-            "await updateTaskStatus(task.id, nextStatus)",
-            "updateErrorMessages({ taskStatus: error.message })",
-            "return;",
-            "updateErrorMessages({ taskStatus: '' })",
-            "refreshGroups()");
+        .containsOnlyOnce("updateErrorMessages({ taskStatus:")
+        .contains("updateErrorMessages({ taskStatus: error?.message ?? '' })")
+        .doesNotContain("updateErrorMessages({ taskStatus: '' })");
   }
 
   @Test
