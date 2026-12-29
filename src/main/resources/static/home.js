@@ -1,5 +1,6 @@
 import { fetchAssignees, fetchTasks, getCurrentUsername, groupCsrfToken } from './task-api.js';
 import { createTaskListItem, sortTasks } from './task-item-view.js';
+import { filterMyOpenTasks } from './task-item-view.js';
 
 const groupList = document.querySelector('#group-list');
 const groupError = document.querySelector('#group-error');
@@ -9,6 +10,7 @@ const statusFilter = document.querySelector('#home-status-filter');
 const assigneeFilter = document.querySelector('#home-assignee-filter');
 const deadlineFilter = document.querySelector('#home-deadline-filter');
 const sortFilter = document.querySelector('#home-sort');
+const onlyMyOpenFilter = document.querySelector('#home-only-my-open-filter');
 const TASK_POLL_INTERVAL_MS = 3000;
 const expandedGroupIds = new Set();
 const groupRows = new Map();
@@ -16,6 +18,7 @@ let groupLoadSequence = 0;
 let taskLoadSequence = 0;
 let homePollTimer = null;
 let hasLoadError = false;
+let currentUsername = null;
 
 function clearLoadError() {
   if (!hasLoadError) return;
@@ -52,6 +55,7 @@ async function loadGroups({ allowResync = true } = {}) {
   if (!groupsResponse.ok) throw new Error('グループ一覧を取得できませんでした');
 
   const groups = await groupsResponse.json();
+  currentUsername = username;
   if (sequence !== groupLoadSequence) return;
 
   updateAssigneeOptions(assignees, username);
@@ -61,10 +65,10 @@ async function loadGroups({ allowResync = true } = {}) {
     clearLoadError();
     return;
   }
-  await loadExpandedTasks({ allowResync });
+  await loadExpandedTasks({ allowResync, username });
 }
 
-async function loadExpandedTasks({ allowResync = true } = {}) {
+async function loadExpandedTasks({ allowResync = true, username = null } = {}) {
   const targetGroupIds = [...expandedGroupIds].filter((groupId) => groupRows.has(groupId));
   if (targetGroupIds.length === 0) {
     clearLoadError();
@@ -72,6 +76,10 @@ async function loadExpandedTasks({ allowResync = true } = {}) {
   }
 
   const sequence = ++taskLoadSequence;
+  if (!username) {
+    username = await getCurrentUsername();
+  }
+  currentUsername = username;
   try {
     const tasks = await fetchTasks(targetGroupIds, getTaskFilters());
     if (sequence !== taskLoadSequence) return;
@@ -205,7 +213,7 @@ function updateGroupSummary(summaryContainer, group) {
 function renderExpandedGroupTasks(tasks) {
   const deadlineCheckTime = Date.now();
   const tasksByGroupId = new Map();
-  tasks.forEach((task) => {
+  filterMyOpenTasks(tasks, currentUsername, onlyMyOpenFilter.checked).forEach((task) => {
     const groupId = String(task.groupId);
     if (!tasksByGroupId.has(groupId)) {
       tasksByGroupId.set(groupId, []);
@@ -346,6 +354,8 @@ joinGroupForm.addEventListener('submit', async (event) => {
     refreshGroups();
   });
 });
+
+onlyMyOpenFilter.addEventListener('change', refreshGroups);
 
 if (document.visibilityState === 'visible') {
   refreshGroups();

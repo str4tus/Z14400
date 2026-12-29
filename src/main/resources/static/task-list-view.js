@@ -1,5 +1,6 @@
 import { fetchTasks, getCurrentUsername, redirectForGroupAccessError } from './task-api.js';
 import { createTaskListItem } from './task-item-view.js';
+import { filterMyOpenTasks } from './task-item-view.js';
 
 const taskList = document.querySelector('#task-list');
 const formError = document.querySelector('#form-error');
@@ -7,6 +8,7 @@ const assigneeFilter = document.querySelector('#filter-assignee');
 const statusFilter = document.querySelector('#filter-status');
 const deadlineFilter = document.querySelector('#filter-deadline');
 const taskSort = document.querySelector('#sort-tasks');
+const onlyMyOpenFilter = document.querySelector('#only-my-open-filter');
 const TASK_POLL_INTERVAL_MS = 3000;
 
 function updateAssigneeOptions(tasks, username) {
@@ -31,10 +33,10 @@ export function createTaskListView({ groupId, onEdit, onDelete }) {
   let taskLoadSequence = 0;
   let pollTimer = null;
 
-  function renderTasks(tasks) {
+  function renderTasks(tasks, username) {
     const now = Date.now();
     taskList.replaceChildren();
-    tasks.forEach((task) => {
+    filterMyOpenTasks(tasks, username, onlyMyOpenFilter.checked).forEach((task) => {
       taskList.append(createTaskListItem(task, { now, onEdit, onDelete }));
     });
   }
@@ -76,7 +78,7 @@ export function createTaskListView({ groupId, onEdit, onDelete }) {
       }
       if (requestSequence !== taskLoadSequence) return;
     }
-    if (requestSequence === taskLoadSequence) renderTasks(tasks);
+    if (requestSequence === taskLoadSequence) renderTasks(tasks, username);
   }
 
   function refresh() {
@@ -105,6 +107,7 @@ export function createTaskListView({ groupId, onEdit, onDelete }) {
     document.querySelectorAll('#task-filters select').forEach((filter) => {
       filter.addEventListener('change', refresh);
     });
+    onlyMyOpenFilter.addEventListener('change', refresh);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
         refresh();
