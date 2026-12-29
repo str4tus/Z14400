@@ -3,6 +3,7 @@ import { updateTaskStatus } from './task-api.js';
 import { getNextTaskStatus } from './task-status-control.js';
 
 import { createTaskListItem, sortTasks } from './task-item-view.js';
+import { filterMyOpenTasks } from './task-item-view.js';
 
 const groupList = document.querySelector('#group-list');
 const groupError = document.querySelector('#group-error');
@@ -12,6 +13,7 @@ const statusFilter = document.querySelector('#home-status-filter');
 const assigneeFilter = document.querySelector('#home-assignee-filter');
 const deadlineFilter = document.querySelector('#home-deadline-filter');
 const sortFilter = document.querySelector('#home-sort');
+const onlyMyOpenFilter = document.querySelector('#home-only-my-open-filter');
 const TASK_POLL_INTERVAL_MS = 3000;
 const expandedGroupIds = new Set();
 const groupRows = new Map();
@@ -61,7 +63,6 @@ async function loadGroups({ allowResync = true } = {}) {
 
   const groups = await groupsResponse.json();
   currentUsername = username;
-
   if (sequence !== groupLoadSequence) return;
 
   updateAssigneeOptions(assignees, username);
@@ -86,7 +87,6 @@ async function loadExpandedTasks({ allowResync = true, username = null } = {}) {
     username = await getCurrentUsername();
   }
   currentUsername = username;
-
   try {
     const tasks = await fetchTasks(targetGroupIds, getTaskFilters());
     if (sequence !== taskLoadSequence) return;
@@ -232,7 +232,7 @@ async function changeTaskStatus(task, nextStatus) {
 function renderExpandedGroupTasks(tasks) {
   const deadlineCheckTime = Date.now();
   const tasksByGroupId = new Map();
-  tasks.forEach((task) => {
+  filterMyOpenTasks(tasks, currentUsername, onlyMyOpenFilter.checked).forEach((task) => {
     const groupId = String(task.groupId);
     if (!tasksByGroupId.has(groupId)) {
       tasksByGroupId.set(groupId, []);
@@ -383,6 +383,8 @@ joinGroupForm.addEventListener('submit', async (event) => {
     refreshGroups();
   });
 });
+
+onlyMyOpenFilter.addEventListener('change', refreshGroups);
 
 if (document.visibilityState === 'visible') {
   refreshGroups();
