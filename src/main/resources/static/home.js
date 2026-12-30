@@ -1,4 +1,5 @@
 import { fetchAssignees, fetchTasks, getCurrentUsername, groupCsrfToken } from './task-api.js';
+import { createTaskStatusHandler } from './task-api.js';
 import { createTaskListItem, sortTasks } from './task-item-view.js';
 import { filterMyOpenTasks } from './task-item-view.js';
 
@@ -17,18 +18,22 @@ const groupRows = new Map();
 let groupLoadSequence = 0;
 let taskLoadSequence = 0;
 let homePollTimer = null;
-let hasLoadError = false;
+const errorMessages = { taskStatus: '', group: '', load: '' };
 let currentUsername = null;
 
+// 状態変更エラーは次の状態変更が成功するまで保持し、定期同期では取得エラーだけを消す。
+function updateErrorMessages(changes) {
+  Object.assign(errorMessages, changes);
+  const message = Object.values(errorMessages).filter(Boolean).join(' ');
+  if (groupError.textContent !== message) groupError.textContent = message;
+}
+
 function clearLoadError() {
-  if (!hasLoadError) return;
-  groupError.textContent = '';
-  hasLoadError = false;
+  updateErrorMessages({ load: '' });
 }
 
 function handleLoadError(error) {
-  hasLoadError = true;
-  groupError.textContent = error.message;
+  updateErrorMessages({ load: error.message });
 }
 
 function isGroupAccessError(error) {
@@ -210,6 +215,11 @@ function updateGroupSummary(summaryContainer, group) {
   summaryContainer.replaceChildren(...labels);
 }
 
+const onStatusChange = createTaskStatusHandler((error) => {
+  updateErrorMessages({ taskStatus: error?.message ?? '' });
+  return loadGroups({ allowResync: !error }).catch(handleLoadError);
+});
+
 function renderExpandedGroupTasks(tasks) {
   const deadlineCheckTime = Date.now();
   const tasksByGroupId = new Map();
@@ -238,7 +248,9 @@ function renderExpandedGroupTasks(tasks) {
       row.emptyMessage.hidden = true;
       row.taskList.hidden = false;
       row.taskList.replaceChildren(
-        ...groupTasks.map((task) => createTaskListItem(task, { now: deadlineCheckTime }))
+        ...groupTasks.map((task) => task.assignee === currentUsername
+          ? createTaskListItem(task, { now: deadlineCheckTime, canChangeStatus: true, onStatusChange })
+          : createTaskListItem(task, { now: deadlineCheckTime }))
       );
     }
   });
@@ -301,8 +313,7 @@ window.addEventListener('pageshow', (event) => {
 
 createGroupForm.addEventListener('submit', async (event) => {
   event.preventDefault();
-  groupError.textContent = '';
-  hasLoadError = false;
+  updateErrorMessages({ group: '', load: '' });
   const values = Object.fromEntries(new FormData(createGroupForm));
 
   try {
@@ -318,14 +329,13 @@ createGroupForm.addEventListener('submit', async (event) => {
     createGroupForm.reset();
     await loadGroups();
   } catch (error) {
-    groupError.textContent = error.message;
+    updateErrorMessages({ group: error.message });
   }
 });
 
 joinGroupForm.addEventListener('submit', async (event) => {
   event.preventDefault();
-  groupError.textContent = '';
-  hasLoadError = false;
+  updateErrorMessages({ group: '', load: '' });
   const values = Object.fromEntries(new FormData(joinGroupForm));
   values.joinId = values.joinId.trim().toUpperCase();
 
@@ -345,7 +355,7 @@ joinGroupForm.addEventListener('submit', async (event) => {
     joinGroupForm.reset();
     await loadGroups();
   } catch (error) {
-    groupError.textContent = error.message;
+    updateErrorMessages({ group: error.message });
   }
 });
 

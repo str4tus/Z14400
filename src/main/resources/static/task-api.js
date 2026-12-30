@@ -66,3 +66,33 @@ export async function fetchAssignees() {
   }
   return response.json();
 }
+
+export async function updateTaskStatus(taskId, status) {
+  const response = await fetch(`/api/tasks/${encodeURIComponent(taskId)}/status`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF-TOKEN': await csrfToken()
+    },
+    body: JSON.stringify({ status })
+  });
+  if (!response.ok) {
+    if (response.status === 403) throw new Error('担当者本人だけが状態を変更できます');
+    if (response.status === 400) throw new Error('不正なタスク状態です');
+    if (response.status === 404) throw new Error('タスクが見つかりませんでした');
+    throw new Error('タスクの状態変更に失敗しました');
+  }
+  return response.json();
+}
+
+// 行が定期同期で作り直されても、更新と再取得が終わるまで同じタスクの再送を防ぐ。
+export function createTaskStatusHandler(onResult) {
+  const pendingTaskIds = new Set();
+  return (nextStatus, task) => {
+    if (pendingTaskIds.has(task.id)) return;
+    pendingTaskIds.add(task.id);
+    return updateTaskStatus(task.id, nextStatus)
+      .then(() => onResult(null), (error) => onResult(error))
+      .finally(() => pendingTaskIds.delete(task.id));
+  };
+}
