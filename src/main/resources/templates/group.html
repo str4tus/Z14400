@@ -57,6 +57,90 @@
       color: #777;
       background-color: #eee;
     }
+
+    .activity-log-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      border-top: 1px solid #d5dce5;
+    }
+
+    .activity-log-item {
+      padding: 0.75rem 0.5rem;
+      border-bottom: 1px solid #d5dce5;
+    }
+
+    .activity-log-summary {
+      display: grid;
+      grid-template-columns: minmax(10rem, 0.8fr) auto minmax(12rem, 1.5fr) minmax(8rem, 1fr);
+      align-items: center;
+      gap: 0.5rem 1rem;
+    }
+
+    .activity-log-time,
+    .activity-log-operator {
+      color: #4b5563;
+      font-size: 0.9rem;
+    }
+
+    .activity-log-action {
+      width: fit-content;
+      padding: 0.2rem 0.55rem;
+      border-radius: 999px;
+      background-color: #e8eef8;
+      font-size: 0.85rem;
+      white-space: nowrap;
+    }
+
+    .activity-log-target {
+      overflow-wrap: anywhere;
+      font-weight: 600;
+    }
+
+    .activity-log-details {
+      margin: 0.5rem 0 0 1rem;
+    }
+
+    .activity-log-details summary {
+      width: fit-content;
+      color: #2457a7;
+      cursor: pointer;
+      font-size: 0.9rem;
+    }
+
+    .activity-log-detail-values {
+      display: grid;
+      grid-template-columns: max-content minmax(0, 1fr);
+      gap: 0.25rem 0.75rem;
+      margin: 0.5rem 0 0;
+    }
+
+    .activity-log-detail-values dt {
+      font-weight: 600;
+    }
+
+    .activity-log-detail-values dd {
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+
+    @media (max-width: 640px) {
+      .activity-log-summary {
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 0.35rem 0.75rem;
+      }
+
+      .activity-log-time,
+      .activity-log-target {
+        grid-column: 1;
+      }
+
+      .activity-log-action,
+      .activity-log-operator {
+        grid-column: 2;
+        justify-self: start;
+      }
+    }
   </style>
 </head>
 
@@ -160,9 +244,19 @@
       </form>
     </section>
 
+    <section th:if="${canDissolve}" id="group-activity-log-zone" aria-labelledby="group-activity-log-heading">
+      <h2 id="group-activity-log-heading">グループ操作ログ</h2>
+      <details id="group-activity-log-disclosure">
+        <summary>操作ログを開く</summary>
+        <p id="group-activity-log-status" role="status" aria-live="polite"></p>
+        <ol id="group-activity-log-list" class="activity-log-list"></ol>
+      </details>
+    </section>
+
     <p id="form-error" role="alert" aria-live="polite"></p>
   </main>
   <script type="module" src="/task-list.js"></script>
+  <script type="module" src="/group-activity-log.js"></script>
 </body>
 
 </html>
