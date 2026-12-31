@@ -2,6 +2,7 @@ import { fetchTasks, getCurrentUsername, redirectForGroupAccessError } from './t
 import { createTaskStatusHandler } from './task-api.js';
 import { createTaskListItem } from './task-item-view.js';
 import { filterMyOpenTasks } from './task-item-view.js';
+import { sortTasks } from './task-item-view.js';
 
 const taskList = document.querySelector('#task-list');
 const formError = document.querySelector('#form-error');
@@ -42,7 +43,9 @@ export function createTaskListView({ groupId, onEdit, onDelete }) {
   function renderTasks(tasks, username) {
     const now = Date.now();
     taskList.replaceChildren();
-    filterMyOpenTasks(tasks, username, onlyMyOpenFilter.checked).forEach((task) => {
+    const filteredTasks = filterMyOpenTasks(tasks, username, onlyMyOpenFilter.checked);
+    const renderedTasks = taskSort.value === '' ? sortTasks(filteredTasks, '', now) : filteredTasks;
+    renderedTasks.forEach((task) => {
       taskList.append(task.assignee === username
         ? createTaskListItem(task, { now, onEdit, onDelete, canChangeStatus: true, onStatusChange })
         : createTaskListItem(task, { now, onEdit, onDelete }));
